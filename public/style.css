@@ -286,3 +286,8 @@ textarea {
   flex: 1; min-width: 0; padding: 8px; border-radius: 8px; border: 1px solid var(--line);
   background: var(--bg); color: var(--text); font-size: 16px; /* 16px 未満だと iPhone で拡大される */
 }
+
+/* このサイトについて */
+.about { margin-top: 6px; }
+.about summary { cursor: pointer; }
+.about a { color: var(--sub); text-decoration: underline; }
