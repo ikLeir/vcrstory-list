@@ -19,3 +19,4 @@ config/notify.json
 # 秘密のメモ (絶対に上げない)
 VCR.txt
 VCRサイト.txt
+運用メモ.md
