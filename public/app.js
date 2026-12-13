@@ -27,14 +27,19 @@ const state = {
 
 // ---------- ☆ / ＋ ----------
 // 押した時は画面全体を作り直さず、ボタンの見た目と関係する小さな部分だけ変える
-function toggleFav(name) {
-  if (state.fav.has(name)) state.fav.delete(name);
-  else state.fav.add(name);
+// ☆ が変わった後の共通の処理 (保存・ボタンの見た目・通知設定・ロック画面の通知の登録内容)
+function saveFav() {
   store.setSet(LS.fav, state.fav);
   syncButtons();
   renderNotify();
   fillGroupFilter();
   schedulePushSync();
+}
+
+function toggleFav(name) {
+  if (state.fav.has(name)) state.fav.delete(name);
+  else state.fav.add(name);
+  saveFav();
   if ($('#group-filter').value === '__fav') memberRows();
   if ($('#live-group').value === '__fav') renderLiveLists();
 }
@@ -877,12 +882,8 @@ function applyHandoff(code) {
   }
   if (!confirm(`☆ を引き継ぎます。\n今の ☆ ${state.fav.size} 人 → 引き継ぎの ☆ ${names.length} 人 に入れ替えますか？`)) return false;
   state.fav = new Set(names);
-  store.setSet(LS.fav, state.fav);
-  syncButtons();
-  renderNotify();
-  fillGroupFilter();
-  schedulePushSync();
-  if (state.data) renderLists();
+  saveFav();
+  if (state.data) renderLists(); // まとめて変わるので一覧も作り直す
   showToast(`☆ を ${names.length} 人 引き継ぎました`);
   return true;
 }

@@ -683,12 +683,16 @@ const DISCORD = env.DISCORD_WEBHOOK_URL;
 const NTFY_TOPIC = env.NTFY_TOPIC;
 const NTFY_SERVER = (env.NTFY_SERVER || 'https://ntfy.sh').replace(/\/$/, '');
 
+// Discord: 名前やタイトルに @everyone などが入っていてもメンションを飛ばさない
+const NO_MENTIONS = { allowed_mentions: { parse: [] } };
+
 async function postJson(url, body, label) {
   const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   if (!r.ok) throw new Error(`${label} ${r.status}: ${(await r.text()).slice(0, 200)}`);
 }
 const sendDiscord = (item) =>
   postJson(DISCORD, {
+    ...NO_MENTIONS,
     username: settings.siteTitle || 'VCR 配信通知',
     embeds: [{
       title: `🔴 ${item.member} が配信開始`.slice(0, 256),
@@ -702,7 +706,7 @@ const sendDiscord = (item) =>
     }],
   }, 'Discord');
 const sendDiscordText = (content) =>
-  postJson(DISCORD, { username: settings.siteTitle || 'VCR 配信通知', content: content.slice(0, 2000) }, 'Discord');
+  postJson(DISCORD, { ...NO_MENTIONS, username: settings.siteTitle || 'VCR 配信通知', content: content.slice(0, 2000) }, 'Discord');
 const sendNtfy = (msg) => postJson(NTFY_SERVER, { topic: NTFY_TOPIC, tags: ['red_circle'], ...msg }, 'ntfy');
 
 async function notifyNewLives(liveAll) {
