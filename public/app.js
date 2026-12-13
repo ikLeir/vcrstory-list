@@ -817,6 +817,57 @@ $('#copy-json').addEventListener('click', async () => {
   }
 });
 
+// ---------- ☆ の引き継ぎ (URL の # の後ろに入れる。# 以降はサーバーに送られない) ----------
+const HANDOFF_KEY = 'fav=';
+function toBase64Url(text) {
+  let bin = '';
+  for (const b of new TextEncoder().encode(text)) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function fromBase64Url(code) {
+  const bin = atob(code.replace(/-/g, '+').replace(/_/g, '/'));
+  return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+}
+function handoffUrl() {
+  return `${location.origin}${location.pathname}#${HANDOFF_KEY}${toBase64Url(JSON.stringify([...state.fav]))}`;
+}
+// 開いた URL に引き継ぎがあれば、確認してから ☆ を入れ替える
+function importHandoff() {
+  const hash = location.hash.slice(1);
+  if (!hash.startsWith(HANDOFF_KEY)) return;
+  history.replaceState(null, '', location.pathname + location.search); // 読んだら URL から消す
+  let names;
+  try {
+    names = JSON.parse(fromBase64Url(hash.slice(HANDOFF_KEY.length)));
+  } catch {
+    names = null;
+  }
+  if (!Array.isArray(names) || names.length > 500 || !names.every((n) => typeof n === 'string' && n.length && n.length <= 100)) {
+    showToast('引き継ぎURLを読み込めませんでした（URL が途中で切れていないか確認してください）');
+    return;
+  }
+  if (!confirm(`☆ を引き継ぎます。\n今の ☆ ${state.fav.size} 人 → 引き継ぎの ☆ ${names.length} 人 に入れ替えますか？`)) return;
+  state.fav = new Set(names);
+  store.setSet(LS.fav, state.fav);
+  syncButtons();
+  renderNotify();
+  fillGroupFilter();
+  schedulePushSync();
+  if (state.data) renderLists();
+  showToast(`☆ を ${names.length} 人 引き継ぎました`);
+}
+window.addEventListener('hashchange', importHandoff);
+$('#copy-handoff').addEventListener('click', async () => {
+  if (!state.fav.size) return showToast('まだ ☆ がありません');
+  const url = handoffUrl();
+  try {
+    await navigator.clipboard.writeText(url);
+    showToast(`引き継ぎURLをコピーしました（☆ ${state.fav.size} 人）。スマホなどに送って開いてください`);
+  } catch {
+    window.prompt('この URL をコピーしてください', url);
+  }
+});
+
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 updateNotifyStatus();
 updatePushUI();
@@ -826,6 +877,7 @@ updatePushUI();
   state.eventId = eventIdFrom(state.events);
   renderEventMenu();
   await load();
+  importHandoff();
   loadFeeds();
 })();
 

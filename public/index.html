@@ -10,7 +10,7 @@
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <title>VCR 配信一覧</title>
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="style.css?v=20261213h">
+  <link rel="stylesheet" href="style.css?v=20261213i">
 </head>
 <body>
   <header class="top">
@@ -123,6 +123,8 @@
         <h2>☆ を付けた配信者 <span class="count" id="c-fav2">0</span></h2>
         <div id="fav-chips" class="chips"></div>
         <p class="hint">参加者タブや配信カードの ☆ で追加・解除できます。</p>
+        <button id="copy-handoff" type="button" class="btn">引き継ぎURLをコピー</button>
+        <p class="hint">別の端末（スマホなど）で同じ ☆ を使う時に。コピーした URL を LINE などで自分に送って、その端末で開くと ☆ が入れ替わります。URL の中身はサーバーに送られません。</p>
       </div>
 
       <div class="box" id="push-box">
@@ -195,8 +197,8 @@
   </div>
 
   <div id="toast" class="toast" hidden></div>
-  <script src="relay-config.js?v=20261213h"></script>
-  <script src="common.js?v=20261213h"></script>
-  <script src="app.js?v=20261213h"></script>
+  <script src="relay-config.js?v=20261213i"></script>
+  <script src="common.js?v=20261213i"></script>
+  <script src="app.js?v=20261213i"></script>
 </body>
 </html>
