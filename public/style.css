@@ -279,3 +279,10 @@ textarea {
 .mv-off a { color: var(--accent); font-size: 13px; }
 .mv-label { font-size: 12px; color: var(--sub); padding: 3px 4px 6px; }
 .mv-label a { color: var(--accent); }
+
+/* 引き継ぎURLの貼り付け欄 */
+.handoff-paste { display: flex; gap: 6px; margin: 8px 0 4px; }
+.handoff-paste input {
+  flex: 1; min-width: 0; padding: 8px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--bg); color: var(--text); font-size: 16px; /* 16px 未満だと iPhone で拡大される */
+}

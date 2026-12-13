@@ -836,17 +836,21 @@ function importHandoff() {
   const hash = location.hash.slice(1);
   if (!hash.startsWith(HANDOFF_KEY)) return;
   history.replaceState(null, '', location.pathname + location.search); // 読んだら URL から消す
+  applyHandoff(hash.slice(HANDOFF_KEY.length));
+}
+// 引き継ぎの中身 (fav= の後ろ) を確認して ☆ を入れ替える。入れ替えたら true
+function applyHandoff(code) {
   let names;
   try {
-    names = JSON.parse(fromBase64Url(hash.slice(HANDOFF_KEY.length)));
+    names = JSON.parse(fromBase64Url(code.trim()));
   } catch {
     names = null;
   }
   if (!Array.isArray(names) || names.length > 500 || !names.every((n) => typeof n === 'string' && n.length && n.length <= 100)) {
     showToast('引き継ぎURLを読み込めませんでした（URL が途中で切れていないか確認してください）');
-    return;
+    return false;
   }
-  if (!confirm(`☆ を引き継ぎます。\n今の ☆ ${state.fav.size} 人 → 引き継ぎの ☆ ${names.length} 人 に入れ替えますか？`)) return;
+  if (!confirm(`☆ を引き継ぎます。\n今の ☆ ${state.fav.size} 人 → 引き継ぎの ☆ ${names.length} 人 に入れ替えますか？`)) return false;
   state.fav = new Set(names);
   store.setSet(LS.fav, state.fav);
   syncButtons();
@@ -855,8 +859,18 @@ function importHandoff() {
   schedulePushSync();
   if (state.data) renderLists();
   showToast(`☆ を ${names.length} 人 引き継ぎました`);
+  return true;
 }
 window.addEventListener('hashchange', importHandoff);
+// 通知設定の欄に貼った引き継ぎURL を読み込む (URL 全体でも fav= の後ろだけでもよい)
+$('#handoff-apply').addEventListener('click', () => {
+  const input = $('#handoff-input');
+  const text = input.value.trim();
+  const i = text.indexOf('#' + HANDOFF_KEY);
+  const code = i >= 0 ? text.slice(i + 1 + HANDOFF_KEY.length) : text.replace(/^fav=/, '');
+  if (!code) return showToast('引き継ぎURLを貼り付けてください');
+  if (applyHandoff(code)) input.value = '';
+});
 $('#copy-handoff').addEventListener('click', async () => {
   if (!state.fav.size) return showToast('まだ ☆ がありません');
   const url = handoffUrl();
