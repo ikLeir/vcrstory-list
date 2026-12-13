@@ -131,8 +131,9 @@ const participants = [];
 }
 
 // ---------- 判定 ----------
-const keywords = (settings.keywords || []).map(norm);
-const eventKeywords = (settings.eventKeywords || []).map(norm);
+// [比較用 (小文字), 表示用 (元の表記)] の組
+const keywords = (settings.keywords || []).map((k) => [norm(k), k]);
+const eventKeywords = (settings.eventKeywords || []).map((k) => [norm(k), k]);
 const twitchGames = (settings.twitchGames || []).map(norm);
 const inEvent = now >= new Date(settings.eventStart) && now < new Date(settings.eventEnd);
 
@@ -142,11 +143,11 @@ const inEvent = now >= new Date(settings.eventStart) && now < new Date(settings.
 // 3. 開催期間中で、Twitch のカテゴリが GTA V
 function judge({ title, game }) {
   const t = norm(title);
-  const kw = keywords.find((k) => t.includes(k));
-  if (kw) return { matched: true, reason: `タイトルに「${kw}」` };
+  const kw = keywords.find(([k]) => t.includes(k));
+  if (kw) return { matched: true, reason: `タイトルに「${kw[1]}」` };
   if (inEvent) {
-    const ekw = eventKeywords.find((k) => t.includes(k));
-    if (ekw) return { matched: true, reason: `タイトルに「${ekw}」` };
+    const ekw = eventKeywords.find(([k]) => t.includes(k));
+    if (ekw) return { matched: true, reason: `タイトルに「${ekw[1]}」` };
     if (game && twitchGames.includes(norm(game))) return { matched: true, reason: `カテゴリ「${game}」` };
   }
   return { matched: false, reason: '' };
