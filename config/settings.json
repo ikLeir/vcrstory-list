@@ -13,5 +13,5 @@
   "notifyMaxPerRun": 8,
   "directoryUrl": "https://vcrstory-directory.vcrstory-directory.workers.dev/data.js",
   "directoryPage": "https://vcrstory-directory.vcrstory-directory.workers.dev/",
-  "directorySyncMinutes": 60
+  "directorySyncMinutes": 10
 }

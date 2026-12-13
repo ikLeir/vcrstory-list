@@ -68,7 +68,7 @@
 
 ```
 GitHub Actions（10分ごとに自動実行）
-  ├ 参加者: config/participants.json ＋ VCR STORY Directory（1時間ごとに同期）
+  ├ 参加者: config/participants.json ＋ VCR STORY Directory（10分ごとに同期）
   ├ YouTube: 参加者チャンネルの RSS で最新動画を取得 → API でライブ中/配信予定か判定
   ├ Twitch : 参加者の配信状況を API で取得
   ├ VCR STORY の配信かを判定
@@ -85,7 +85,7 @@ GitHub Actions（10分ごとに自動実行）
 - **通知**：☆ の一覧、ブラウザ通知の設定、`notify.json` 用の内容をコピーするボタン。
 
 ### 参加者データの出典
-- 参加者は [VCR STORY Directory](https://vcrstory-directory.vcrstory-directory.workers.dev/) の公開データを1時間に1回読み込んで、自動で追加している（本人の X か配信で参加を確認した人だけが載っている一覧）。
+- 参加者は [VCR STORY Directory](https://vcrstory-directory.vcrstory-directory.workers.dev/) の公開データを10分に1回読み込んで、自動で追加している（本人の X か配信で参加を確認した人だけが載っている一覧）。
 - 読めない時や形式が変わった時は、前回の内容と `config/participants.json` を使う。手元のリストの方が優先される。
 - サイトの下に出典を表示している。
 
