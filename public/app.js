@@ -32,6 +32,7 @@ function toggleFav(name) {
   syncButtons();
   renderNotify();
   fillGroupFilter();
+  schedulePushSync();
   if ($('#group-filter').value === '__fav') memberRows();
   if ($('#live-group').value === '__fav') renderLiveLists();
 }
@@ -458,10 +459,142 @@ function renderEventMenu() {
 }
 
 // ---------- 全体の描画 ----------
-// 右上の「更新 12/13(日) 20:54」 (表示中のデータを取得した時刻)
+// 右上の「更新 12/13(日) 20:54」 (表示中の情報を取得した時刻。中継役で最新を取った時はその時刻)
 function updatedText() {
   if (!state.data) return;
-  $('#updated').textContent = `更新 ${fmtTime.format(new Date(state.data.updatedAt))}`;
+  $('#updated').textContent = `更新 ${fmtTime.format(new Date(state.data.freshAt || state.data.updatedAt))}`;
+}
+
+// ---------- その場で最新を取る (中継役) ----------
+// GitHub のデータに、中継役が取った最新の配信状況 (Twitch 全員・YouTube の配信中/予約枠の状態) を重ねる
+function mergeLatest(d, latest) {
+  const yt = latest.youtube || {};
+  const live = [];
+  const up = [];
+  for (const i of [...d.live, ...d.otherLive]) {
+    if (i.platform !== 'youtube') continue; // Twitch は最新の物に入れ替える
+    const y = yt[i.videoId];
+    if (!y) live.push(i);
+    else if (y.status === 'live') live.push({ ...i, viewers: y.viewers ?? i.viewers });
+  }
+  for (const i of [...d.upcoming, ...d.otherUpcoming]) {
+    const y = yt[i.videoId];
+    if (y?.status === 'live') live.push({ ...i, status: 'live', startAt: y.startAt || i.startAt, viewers: y.viewers });
+    else if (!y || y.status === 'upcoming') up.push(i);
+  }
+  const icons = new Map(d.members.map((m) => [m.name, m.icon]));
+  for (const t of latest.twitch || []) live.push({ ...t, icon: t.icon || icons.get(t.member) || '' });
+  const byStart = (a, b) => new Date(b.startAt || 0) - new Date(a.startAt || 0);
+  const bySched = (a, b) => new Date(a.scheduledAt || 0) - new Date(b.scheduledAt || 0);
+  return {
+    ...d,
+    freshAt: latest.at,
+    live: live.filter((i) => i.matched).sort(byStart),
+    otherLive: live.filter((i) => !i.matched).sort(byStart),
+    upcoming: up.filter((i) => i.matched).sort(bySched),
+    otherUpcoming: up.filter((i) => !i.matched).sort(bySched),
+  };
+}
+
+async function fetchLatest() {
+  if (!RELAY_URL || !state.data || !state.eventId) return false;
+  try {
+    const r = await fetch(`${RELAY_URL}/api/live?event=${encodeURIComponent(state.eventId)}`);
+    if (!r.ok) throw new Error(r.status);
+    const latest = await r.json();
+    if (!latest.at) throw new Error('bad');
+    state.data = mergeLatest(state.data, latest);
+    render();
+    checkNewLives(state.data);
+    return true;
+  } catch (e) {
+    console.error(e);
+    return false;
+  }
+}
+
+// ---------- ロック画面の通知 (Web プッシュ・中継役) ----------
+const LS_PUSH = 'vcr.push';
+const pushSupported = () =>
+  !!RELAY_URL && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+
+function b64ToBytes(s) {
+  const b = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4));
+  return Uint8Array.from(b, (c) => c.charCodeAt(0));
+}
+
+async function relayPost(path, body) {
+  const r = await fetch(`${RELAY_URL}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.ok === false) throw new Error(j.error || `HTTP ${r.status}`);
+  return j;
+}
+
+async function syncPushPrefs(sub) {
+  await relayPost('/api/subscribe', {
+    subscription: sub.toJSON(),
+    members: [...state.fav],
+    all: state.notifyAll,
+    other: state.notifyOther,
+  });
+}
+
+async function enablePush() {
+  if ((await Notification.requestPermission()) !== 'granted') throw new Error('通知が許可されませんでした');
+  const reg = await navigator.serviceWorker.ready;
+  const { publicKey } = await (await fetch(`${RELAY_URL}/api/vapid`)).json();
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(publicKey) });
+  await syncPushPrefs(sub);
+  localStorage.setItem(LS_PUSH, '1');
+}
+
+async function disablePush() {
+  localStorage.removeItem(LS_PUSH);
+  const reg = await navigator.serviceWorker.ready;
+  const sub = await reg.pushManager.getSubscription();
+  if (sub) {
+    await relayPost('/api/unsubscribe', { endpoint: sub.endpoint }).catch(() => {});
+    await sub.unsubscribe();
+  }
+}
+
+async function updatePushUI(msg) {
+  const box = $('#push-box');
+  const st = $('#push-status');
+  const cb = $('#push-toggle');
+  if (!RELAY_URL) {
+    box.hidden = true;
+    return;
+  }
+  if (!pushSupported()) {
+    cb.disabled = true;
+    st.textContent = 'このブラウザではプッシュ通知を使えません。iPhone はホーム画面に追加したアプリで開いてください。';
+    return;
+  }
+  const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription().catch(() => null);
+  cb.checked = !!sub && localStorage.getItem(LS_PUSH) === '1';
+  st.textContent = msg || (cb.checked ? `オン（☆ ${state.fav.size}人${state.notifyAll ? '・全員' : ''}）` : 'オフ');
+}
+
+// ☆ や通知の設定を変えたら、少し待ってから中継役に伝える
+let pushSyncTimer;
+function schedulePushSync() {
+  if (!pushSupported() || localStorage.getItem(LS_PUSH) !== '1') return;
+  clearTimeout(pushSyncTimer);
+  pushSyncTimer = setTimeout(async () => {
+    try {
+      const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+      if (sub) await syncPushPrefs(sub);
+      updatePushUI();
+    } catch (e) {
+      updatePushUI(`設定を送れませんでした: ${e.message}`);
+    }
+  }, 1500);
 }
 
 // 「○分経過」「あと○分」の文字だけを書き換える (画像などは触らない)
@@ -579,14 +712,28 @@ function applyPending() {
   render();
 }
 
-function refreshNow() {
+// 更新操作 (↻・引っ張る・タブのダブルタップ): GitHub の最新データ + 中継役でその場の最新
+async function refreshNow() {
   if (state.view.startsWith('feed:')) return loadFeeds().then(() => showToast('新着動画を読み込み直しました'));
-  return state.pending ? applyPending() : load({ apply: true, manual: true });
+  if (!RELAY_URL) return state.pending ? applyPending() : load({ apply: true, manual: true });
+  if (state.pending) applyPending();
+  else await load({ apply: true });
+  const ok = await fetchLatest();
+  showToast(ok ? '最新の配信状況を取得しました' : '最新の取得に失敗しました（表示は数分前の情報です）');
 }
 
 // ---------- 初期化 ----------
 for (const btn of document.querySelectorAll('[data-view]')) {
   btn.addEventListener('click', () => setView(btn.dataset.view));
+}
+// 上のタブをダブルタップ (ダブルクリック) すると、その場で最新を取る
+for (const btn of document.querySelectorAll('.tabs button')) {
+  let last = 0;
+  btn.addEventListener('click', () => {
+    const now = Date.now();
+    if (now - last < 400) refreshNow();
+    last = now;
+  });
 }
 for (const btn of document.querySelectorAll('#sort button')) {
   btn.addEventListener('click', () => {
@@ -630,12 +777,28 @@ $('#notify-other').addEventListener('change', (e) => {
   state.notifyOther = e.target.checked;
   localStorage.setItem(LS.other, state.notifyOther ? '1' : '0');
   renderNotify();
+  schedulePushSync();
 });
 $('#notify-all').checked = state.notifyAll;
 $('#notify-all').addEventListener('change', (e) => {
   state.notifyAll = e.target.checked;
   localStorage.setItem(LS.all, state.notifyAll ? '1' : '0');
   renderNotify();
+  schedulePushSync();
+});
+$('#push-toggle').addEventListener('change', async (e) => {
+  const on = e.target.checked;
+  e.target.disabled = true;
+  try {
+    if (on) await enablePush();
+    else await disablePush();
+    await updatePushUI();
+  } catch (err) {
+    e.target.checked = !on;
+    await updatePushUI(`切り替えられませんでした: ${err.message}`);
+  } finally {
+    e.target.disabled = false;
+  }
 });
 $('#notify-perm').addEventListener('click', async () => {
   await Notification.requestPermission();
@@ -654,6 +817,7 @@ $('#copy-json').addEventListener('click', async () => {
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 updateNotifyStatus();
+updatePushUI();
 
 (async () => {
   state.events = await loadEvents();

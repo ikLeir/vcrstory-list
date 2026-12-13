@@ -2,8 +2,8 @@ name: 配信情報を更新して公開
 
 on:
   schedule:
-    - cron: '*/10 * * * *' # 10分ごと (GitHub の混雑で数分遅れることがあります)
-  workflow_dispatch: # 手動実行ボタン
+    - cron: '*/30 * * * *' # 予備 (GitHub の schedule は遅れたり飛ばされたりする。普段は中継役が6分ごとに起動する)
+  workflow_dispatch: # 手動実行ボタン・中継役 (Cloudflare) からの起動
   push:
     branches: [main]
 

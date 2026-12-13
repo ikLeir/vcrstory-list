@@ -163,6 +163,13 @@ GitHub Actions（10分ごとに自動実行）
 1. サイトの ☆ で配信者を選ぶ →「通知」タブ →「内容をコピー」。
 2. GitHub の Settings → Secrets and variables → Actions で `NOTIFY_CONFIG` を作る（2回目からは鉛筆ボタンで中身を貼り替える）。
 
+### 中継役（Cloudflare Workers・無料）
+- プログラムは `worker/relay.js`。Cloudflare の画面に貼り付けて使う。URL は `public/relay-config.js` の `RELAY_URL` に書く。
+- やること：① ↻・引っ張る・タブのダブルタップで、その場の最新（Twitch 全員・YouTube の配信中/予約枠）を返す（120秒使い回す）② 6分ごとに GitHub の取得を起動する ③ ロック画面の通知（Web プッシュ）を送る。
+- Cloudflare に登録する物：シークレット `TWITCH_CLIENT_ID` `TWITCH_CLIENT_SECRET` `YOUTUBE_API_KEY` `GH_TOKEN`、変数 `SITE_URL` `GH_REPO`、KV（名前 `KV`）、Cron `*/6 * * * *`。
+- **無料プランのまま使う。支払い方法を登録しない。** 上限を超えても止まるだけで課金はされない。
+- `GH_TOKEN` は GitHub の Fine-grained token で、このリポジトリだけ・Actions の Read and write だけにする。
+
 ### イベントを追加する（VCR RUST など）
 1. `config/events/vcr-story-2026-12.json` をコピーして、`config/events/新しいid.json` を作る（id は英小文字・数字・ハイフンだけ）。
 2. `id`・`title`・`start`・`end`・`keywords`・`twitchGames` などを書きかえる。

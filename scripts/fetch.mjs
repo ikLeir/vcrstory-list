@@ -315,6 +315,8 @@ async function processEvent(ev) {
     inEvent,
     source: directory.syncedAt ? { name: ev.directory?.name || '参加者一覧', url: ev.directory?.page || '', syncedAt: directory.syncedAt } : null,
     orgs: orgDefs.map((o) => ({ id: o.id, name: o.name })),
+    // 中継役 (Cloudflare) がその場で判定するためのルール
+    match: { keywords: ev.keywords || [], eventKeywords: ev.eventKeywords || [], twitchGames: ev.twitchGames || [] },
     members: participants.map((p) => {
       const ytRef = p.youtube ? parseYouTube(p.youtube) : null;
       const ytId = yRes.channelIds?.[p.name] || ytRef?.id;
@@ -720,13 +722,13 @@ async function notifyNewLives(liveAll) {
   const fail = (e) => globalErrors.push(`通知に失敗: ${e.message}`);
   for (const item of targets.slice(0, max)) {
     if (DISCORD) await sendDiscord(item).catch(fail);
-    // 通知を押すとサイトが開く。配信を直接開くボタンも付ける
+    // 通知を押すとその配信 (YouTube / Twitch) が開く。サイトを開くボタンも付ける
     if (NTFY_TOPIC) {
       await sendNtfy({
         title: `${item.member} が配信開始`,
         message: item.title,
-        click: settings.siteUrl || item.url,
-        actions: [{ action: 'view', label: '配信を開く', url: item.url }],
+        click: item.url,
+        actions: settings.siteUrl ? [{ action: 'view', label: 'サイトを開く', url: settings.siteUrl }] : undefined,
       }).catch(fail);
     }
     await sleep(700);
