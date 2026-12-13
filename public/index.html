@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#111318">
   <!-- セキュリティ: 読み込んでいい物を、このサイト自身と YouTube / Twitch の画像だけに限定 -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://i.ytimg.com https://yt3.ggpht.com https://yt3.googleusercontent.com https://static-cdn.jtvnw.net https://*.jtvnw.net https://clips-media-assets2.twitch.tv; connect-src 'self' https://*.workers.dev; frame-src 'none'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://i.ytimg.com https://yt3.ggpht.com https://yt3.googleusercontent.com https://static-cdn.jtvnw.net https://*.jtvnw.net https://clips-media-assets2.twitch.tv; connect-src 'self' https://vcr-relay.vcr-relayikleirworkersdev.workers.dev; frame-src 'none'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
   <!-- 外部サイトには、どのページから来たかを送らず、ドメインだけ送る -->
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <title>VCR 配信一覧</title>
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="style.css?v=20261213g">
+  <link rel="stylesheet" href="style.css?v=20261213h">
 </head>
 <body>
   <header class="top">
@@ -195,8 +195,8 @@
   </div>
 
   <div id="toast" class="toast" hidden></div>
-  <script src="relay-config.js?v=20261213g"></script>
-  <script src="common.js?v=20261213g"></script>
-  <script src="app.js?v=20261213g"></script>
+  <script src="relay-config.js?v=20261213h"></script>
+  <script src="common.js?v=20261213h"></script>
+  <script src="app.js?v=20261213h"></script>
 </body>
 </html>
