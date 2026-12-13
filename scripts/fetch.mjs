@@ -277,7 +277,8 @@ async function fetchYouTube() {
         title: v.snippet.title,
         url: `https://www.youtube.com/watch?v=${v.id}`,
         videoId: v.id,
-        thumbnail: (th.maxres || th.high || th.medium || th.default || {}).url || '',
+        // 一番大きいサイズ (1280x720) はスマホで重いので、480x360 を使う
+        thumbnail: (th.high || th.medium || th.default || {}).url || '',
         startAt: lsd.actualStartTime || null,
         scheduledAt: lsd.scheduledStartTime || null,
         viewers: lsd.concurrentViewers ? Number(lsd.concurrentViewers) : null,
@@ -342,7 +343,7 @@ async function fetchTwitch() {
         title: s.title,
         url: `https://www.twitch.tv/${s.user_login}`,
         login: s.user_login,
-        thumbnail: s.thumbnail_url.replace('{width}', '640').replace('{height}', '360') + `?t=${now.getTime()}`,
+        thumbnail: s.thumbnail_url.replace('{width}', '480').replace('{height}', '270') + `?t=${now.getTime()}`,
         startAt: s.started_at,
         scheduledAt: null,
         viewers: s.viewer_count,

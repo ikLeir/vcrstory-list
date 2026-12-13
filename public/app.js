@@ -3,7 +3,9 @@
 const REFRESH_MS = 60 * 1000;
 
 const state = {
-  data: null,
+  data: null, // 画面に表示中のデータ
+  pending: null, // 取得済みだがまだ画面に反映していない新しいデータ
+  itemsById: new Map(),
   prevLiveIds: null, // 前回取得時のライブ中ID (初回は null = 通知しない)
   fav: store.getSet(LS.fav),
   multi: store.getSet(LS.multi),
@@ -13,11 +15,15 @@ const state = {
 };
 
 // ---------- ☆ / ＋ ----------
+// 押した時は画面全体を作り直さず、ボタンの見た目と関係する小さな部分だけ変える
 function toggleFav(name) {
   if (state.fav.has(name)) state.fav.delete(name);
   else state.fav.add(name);
   store.setSet(LS.fav, state.fav);
-  render();
+  syncButtons();
+  renderNotify();
+  fillGroupFilter();
+  if ($('#group-filter').value === '__fav') memberRows();
 }
 
 function toggleMulti(name) {
@@ -30,23 +36,56 @@ function toggleMulti(name) {
     state.multi.add(name);
   }
   store.setSet(LS.multi, state.multi);
-  render();
+  syncButtons();
+  updateMultiBar();
+}
+
+function setFavLook(btn, on) {
+  const name = btn.dataset.name;
+  btn.classList.toggle('on', on);
+  btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  btn.setAttribute('aria-label', on ? `${name} の通知を解除` : `${name} を通知`);
+  btn.textContent = on ? '★' : '☆';
+}
+
+function setMultiLook(btn, on) {
+  const name = btn.dataset.name;
+  btn.classList.toggle('on', on);
+  btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  btn.setAttribute('aria-label', on ? `${name} をまとめて見るから外す` : `${name} をまとめて見るに追加`);
+  btn.textContent = on ? '✓' : '＋';
+}
+
+function syncButtons() {
+  for (const b of document.querySelectorAll('.icon-btn.fav')) setFavLook(b, state.fav.has(b.dataset.name));
+  for (const b of document.querySelectorAll('.icon-btn.multi')) setMultiLook(b, state.multi.has(b.dataset.name));
 }
 
 function favBtn(name) {
-  const on = state.fav.has(name);
-  return h('button', {
-    type: 'button', class: `icon-btn fav${on ? ' on' : ''}`, 'aria-pressed': on ? 'true' : 'false',
-    'aria-label': on ? `${name} の通知を解除` : `${name} を通知`, onclick: () => toggleFav(name),
-  }, on ? '★' : '☆');
+  const b = h('button', { type: 'button', class: 'icon-btn fav', 'data-name': name, onclick: () => toggleFav(name) });
+  setFavLook(b, state.fav.has(name));
+  return b;
 }
 
 function multiBtn(name) {
-  const on = state.multi.has(name);
-  return h('button', {
-    type: 'button', class: `icon-btn multi${on ? ' on' : ''}`, 'aria-pressed': on ? 'true' : 'false',
-    'aria-label': on ? `${name} をまとめて見るから外す` : `${name} をまとめて見るに追加`, onclick: () => toggleMulti(name),
-  }, on ? '✓' : '＋');
+  const b = h('button', { type: 'button', class: 'icon-btn multi', 'data-name': name, onclick: () => toggleMulti(name) });
+  setMultiLook(b, state.multi.has(name));
+  return b;
+}
+
+function updateMultiBar() {
+  const names = [...state.multi];
+  $('#multi-bar').hidden = !names.length;
+  $('#multi-count').textContent = `${names.length}人を選択中`;
+  $('#multi-go').href = multiUrl(names);
+}
+
+// 「○分経過」「あと○分」の文字だけを書き換える (画像などは触らない)
+function updateTimes() {
+  for (const el of document.querySelectorAll('.time[data-id]')) {
+    const item = state.itemsById.get(el.dataset.id);
+    if (item) el.textContent = timeText(item) + (item.game ? ` ・ ${item.game}` : '');
+  }
 }
 
 // ---------- 配信カード ----------
@@ -77,7 +116,7 @@ function card(item) {
       h('div', { class: 'info' },
         h('a', { class: 'title', href: item.url, target: '_blank', rel: 'noopener' }, item.title),
         h('div', { class: 'who' }, item.member, item.group ? h('span', { class: 'group' }, item.group) : null),
-        h('div', { class: 'time' }, timeText(item), item.game ? ` ・ ${item.game}` : ''),
+        h('div', { class: 'time', 'data-id': item.id }, timeText(item), item.game ? ` ・ ${item.game}` : ''),
         item.reason ? h('div', { class: 'reason' }, `判定: ${item.reason}`) : null,
       ),
       h('div', { class: 'actions' }, favBtn(item.member), item.status === 'live' ? multiBtn(item.member) : null),
@@ -238,8 +277,7 @@ function showToast(text, url) {
   toastTimer = setTimeout(() => (t.hidden = true), 10000);
 }
 
-function checkNewLives() {
-  const d = state.data;
+function checkNewLives(d) {
   const allLive = [...d.live, ...d.otherLive];
   if (state.prevLiveIds) {
     for (const item of allLive) {
@@ -272,15 +310,11 @@ function render() {
   fillCards($('#upcoming-list'), d.upcoming, '配信予定の枠はありません');
   fillCards($('#other-upcoming-list'), d.otherUpcoming, 'ありません');
 
+  state.itemsById = new Map([...d.live, ...d.otherLive, ...d.upcoming, ...d.otherUpcoming].map((i) => [i.id, i]));
   fillGroupFilter();
   memberRows();
   renderNotify();
-
-  // まとめて見るバー
-  const names = [...state.multi];
-  $('#multi-bar').hidden = !names.length;
-  $('#multi-count').textContent = `${names.length}人を選択中`;
-  $('#multi-go').href = multiUrl(names);
+  updateMultiBar();
 
   if (d.source) {
     $('#source').replaceChildren('参加者データ: ', h('a', { href: d.source.url, target: '_blank', rel: 'noopener' }, d.source.name),
@@ -292,17 +326,52 @@ function render() {
   $('#error-list').replaceChildren(...errs.map((e) => h('li', {}, e)));
 }
 
-async function load() {
-  try {
-    const d = await loadData();
+// データの取得 (YouTube と同じ考え方)
+// - 画面を新しくするのは: 初回 / ページ内のタブ切り替え / ブラウザのタブに戻った時 / ↻ ボタン / お知らせボタン
+// - それ以外 (1分ごとの裏の確認) は画面を変えず、通知と「新しい情報があります」の表示だけ
+// - データが変わっていなければ、どの場合も作り直さない
+let loading = null;
+async function load({ apply = false, manual = false } = {}) {
+  if (loading) return loading; // 同時に何度も取りに行かない
+  loading = (async () => {
+    let d;
+    try {
+      d = await loadData();
+    } catch (e) {
+      console.error(e);
+      if (!state.data) $('#updated').textContent = 'データを読み込めませんでした';
+      else if (manual) showToast('最新のデータを確認できませんでした（表示中の情報はそのままです）');
+      return;
+    }
+    const latest = state.pending || state.data;
+    if (!latest || latest.updatedAt !== d.updatedAt) checkNewLives(d);
+
     const changed = !state.data || state.data.updatedAt !== d.updatedAt;
-    state.data = d;
-    render();
-    if (changed) checkNewLives();
-  } catch (e) {
-    $('#updated').textContent = 'データを読み込めませんでした';
-    console.error(e);
+    if (!state.data || (apply && changed)) {
+      state.data = d;
+      state.pending = null;
+      $('#update-banner').hidden = true;
+      render();
+    } else if (changed) {
+      state.pending = d;
+      $('#update-banner').hidden = false;
+    } else if (manual) {
+      showToast('最新の情報です');
+    }
+  })();
+  try {
+    await loading;
+  } finally {
+    loading = null;
   }
+}
+
+function applyPending() {
+  if (!state.pending) return;
+  state.data = state.pending;
+  state.pending = null;
+  $('#update-banner').hidden = true;
+  render();
 }
 
 // ---------- 初期化 ----------
@@ -310,6 +379,9 @@ for (const btn of document.querySelectorAll('.tabs button')) {
   btn.addEventListener('click', () => {
     for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-selected', b === btn ? 'true' : 'false');
     for (const p of document.querySelectorAll('.panel')) p.hidden = p.id !== `tab-${btn.dataset.tab}`;
+    // タブを切り替えた時に新しい情報を反映する
+    if (state.pending) applyPending();
+    else load({ apply: true });
   });
 }
 for (const btn of document.querySelectorAll('#sort button')) {
@@ -320,7 +392,8 @@ for (const btn of document.querySelectorAll('#sort button')) {
   });
 }
 
-$('#reload').addEventListener('click', load);
+$('#reload').addEventListener('click', () => (state.pending ? applyPending() : load({ apply: true, manual: true })));
+$('#update-banner').addEventListener('click', applyPending);
 $('#member-search').addEventListener('input', memberRows);
 $('#group-filter').addEventListener('change', memberRows);
 $('#watch-top').addEventListener('click', () => {
@@ -332,7 +405,8 @@ $('#watch-top').addEventListener('click', () => {
 $('#multi-clear').addEventListener('click', () => {
   state.multi.clear();
   store.setSet(LS.multi, state.multi);
-  render();
+  syncButtons();
+  updateMultiBar();
 });
 $('#notify-other').checked = state.notifyOther;
 $('#notify-other').addEventListener('change', (e) => {
@@ -365,6 +439,11 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
 updateNotifyStatus();
 load();
 setInterval(load, REFRESH_MS);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
-// 経過時間の表示を1分ごとに更新 (入力中は邪魔しない)
-setInterval(() => { if (state.data && document.activeElement?.id !== 'member-search') render(); }, 60 * 1000);
+// ブラウザのタブ・アプリに戻ってきた時に新しい情報を反映する
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  if (state.pending) applyPending();
+  else load({ apply: true });
+});
+// 経過時間の文字だけを1分ごとに更新
+setInterval(updateTimes, 60 * 1000);
