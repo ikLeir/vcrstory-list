@@ -779,9 +779,14 @@ await writeJson(`${OUT}/events.json`, {
     .map((r) => r.data.event)
     .sort((a, b) => new Date(b.start) - new Date(a.start)),
 });
+// サイトの版 (index.html の app.js?v=…)。変わるとページが自分で再読み込みする
+const appVersion = await readFile(join(OUT, 'index.html'), 'utf8')
+  .then((t) => t.match(/app\.js\?v=([\w.-]+)/)?.[1] || null)
+  .catch(() => null);
 // ページが1分ごとに確認する小さなファイル (更新時刻だけ。変わった時だけ本体を読む)
 await writeJson(`${OUT}/version.json`, {
   updatedAt: now.toISOString(),
+  app: appVersion,
   events: Object.fromEntries(results.map((r) => [r.ev.id, r.data.updatedAt])),
   feeds: feeds.updatedAt,
 });

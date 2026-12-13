@@ -1,6 +1,8 @@
 'use strict';
 
 const REFRESH_MS = 60 * 1000;
+// このページの版 (index.html の app.js?v=…)。version.json の app と違えば新しい版が出ている
+const APP_VERSION = new URL(document.currentScript.src).searchParams.get('v') || '';
 const MAIN_VIEWS = ['live', 'fav', 'upcoming', 'members']; // 上のタブに出る画面
 const VIEW_TITLES = { archive: 'アーカイブ', clips: '切り抜き（Twitch クリップ）', notify: '通知設定' };
 
@@ -660,14 +662,37 @@ function render() {
 // - それ以外 (1分ごとの裏の確認) は画面を変えず、通知と「新しい情報があります」の表示だけ
 // - データが変わっていなければ、どの場合も作り直さない
 // - 裏の確認は、まず小さな version.json (更新時刻だけ) を読み、変わっていた時だけ本体を読む (通信量を軽く)
+// 新しい版のページに切り替える。URL を少し変えて、ブラウザに残った古いページを使わせない
+function reloadToNewVersion(ver) {
+  sessionStorage.setItem('vcr.reloadedFor', ver);
+  const u = new URL(location.href);
+  u.searchParams.set('v', ver);
+  u.hash = '';
+  location.replace(u.href);
+}
+// 新しい版が出ていたら: アプリに戻ってきた時は自動で切り替え、見ている最中はお知らせを出す
+function checkAppVersion(ver, resume) {
+  if (!ver || !APP_VERSION || ver === APP_VERSION) return false;
+  // 同じ版で一度切り替えたのに古いままなら、何度も読み直さずお知らせだけにする
+  if (resume && sessionStorage.getItem('vcr.reloadedFor') !== ver) {
+    reloadToNewVersion(ver);
+    return true;
+  }
+  const b = $('#app-update-banner');
+  b.hidden = false;
+  b.onclick = () => reloadToNewVersion(ver);
+  return false;
+}
+
 let loading = null;
-async function load({ apply = false, manual = false } = {}) {
+async function load({ apply = false, manual = false, resume = false } = {}) {
   if (loading) return loading; // 同時に何度も取りに行かない
   loading = (async () => {
     let d;
     try {
       if (state.data && !manual) {
         const v = await noCache('version.json').catch(() => null);
+        if (checkAppVersion(v?.app, resume)) return;
         const latestAt = v?.events?.[state.eventId];
         const known = (state.pending || state.data).updatedAt;
         if (latestAt && latestAt === known) {
@@ -892,6 +917,7 @@ updatePushUI();
   renderEventMenu();
   await load();
   importHandoff();
+  load({ resume: true }); // 開いたページが古い版 (ブラウザに残った物) なら新しい版に切り替える
   loadFeeds();
 })();
 
@@ -900,8 +926,8 @@ setInterval(() => load(), REFRESH_MS);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
   if (state.view.startsWith('feed:')) loadFeeds();
-  else if (state.pending) applyPending();
-  else load({ apply: true });
+  if (state.pending) applyPending();
+  load({ apply: true, resume: true }); // 新しい版が出ていればここで切り替わる
 });
 // 経過時間の文字だけを1分ごとに更新
 setInterval(updateTimes, 60 * 1000);
