@@ -32,7 +32,7 @@ jobs:
 
       # チャンネルIDの変換結果・参加者一覧の同期結果・前回のライブ状況を引き継ぐ
       - name: 前回の状態を読み込み
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: .cache
           key: state-${{ github.run_id }}
@@ -50,7 +50,7 @@ jobs:
 
       - name: 今回の状態を保存
         if: always() && hashFiles('.cache/state.json') != ''
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: .cache
           key: state-${{ github.run_id }}-${{ github.run_attempt }}
