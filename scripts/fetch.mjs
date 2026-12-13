@@ -720,7 +720,15 @@ async function notifyNewLives(liveAll) {
   const fail = (e) => globalErrors.push(`通知に失敗: ${e.message}`);
   for (const item of targets.slice(0, max)) {
     if (DISCORD) await sendDiscord(item).catch(fail);
-    if (NTFY_TOPIC) await sendNtfy({ title: `${item.member} が配信開始`, message: item.title, click: item.url }).catch(fail);
+    // 通知を押すとサイトが開く。配信を直接開くボタンも付ける
+    if (NTFY_TOPIC) {
+      await sendNtfy({
+        title: `${item.member} が配信開始`,
+        message: item.title,
+        click: settings.siteUrl || item.url,
+        actions: [{ action: 'view', label: '配信を開く', url: item.url }],
+      }).catch(fail);
+    }
     await sleep(700);
   }
   const rest = targets.slice(max);
@@ -768,6 +776,12 @@ await writeJson(`${OUT}/events.json`, {
   events: results
     .map((r) => r.data.event)
     .sort((a, b) => new Date(b.start) - new Date(a.start)),
+});
+// ページが1分ごとに確認する小さなファイル (更新時刻だけ。変わった時だけ本体を読む)
+await writeJson(`${OUT}/version.json`, {
+  updatedAt: now.toISOString(),
+  events: Object.fromEntries(results.map((r) => [r.ev.id, r.data.updatedAt])),
+  feeds: feeds.updatedAt,
 });
 // 古い版のページ用 (data.json = 既定のイベント)
 const def = results.find((r) => r.ev.id === defaultEvent);

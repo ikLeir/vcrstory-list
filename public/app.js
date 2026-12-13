@@ -33,6 +33,7 @@ function toggleFav(name) {
   renderNotify();
   fillGroupFilter();
   if ($('#group-filter').value === '__fav') memberRows();
+  if ($('#live-group').value === '__fav') renderLiveLists();
 }
 
 function toggleMulti(name) {
@@ -262,23 +263,43 @@ function memberRows() {
   $('#member-list').replaceChildren(...rows);
 }
 
+// 事務所の絞り込み (参加者タブ・配信中タブ共通)
 function fillGroupFilter() {
-  const sel = $('#group-filter');
-  const cur = sel.value;
   const counts = new Map();
   let none = 0;
   for (const m of state.data.members) {
     if (m.group) counts.set(m.group, (counts.get(m.group) || 0) + 1);
     else none++;
   }
-  const opts = [
-    h('option', { value: '' }, `事務所：すべて（${state.data.members.length}）`),
-    h('option', { value: '__fav' }, `☆ のみ（${state.fav.size}）`),
-    ...[...counts].sort((a, b) => b[1] - a[1]).map(([g, n]) => h('option', { value: g }, `${g}（${n}）`)),
-  ];
-  if (none) opts.push(h('option', { value: '__none' }, `所属なし・不明（${none}）`));
-  sel.replaceChildren(...opts);
-  sel.value = [...sel.options].some((o) => o.value === cur) ? cur : '';
+  for (const sel of [$('#group-filter'), $('#live-group')]) {
+    const cur = sel.value;
+    const opts = [
+      h('option', { value: '' }, `事務所：すべて（${state.data.members.length}）`),
+      h('option', { value: '__fav' }, `☆ のみ（${state.fav.size}）`),
+      ...[...counts].sort((a, b) => b[1] - a[1]).map(([g, n]) => h('option', { value: g }, `${g}（${n}）`)),
+    ];
+    if (none) opts.push(h('option', { value: '__none' }, `所属なし・不明（${none}）`));
+    sel.replaceChildren(...opts);
+    sel.value = [...sel.options].some((o) => o.value === cur) ? cur : '';
+  }
+}
+
+// 配信中タブの検索・事務所の絞り込み
+function passLive(i) {
+  const q = $('#live-search').value.trim().toLowerCase();
+  const g = $('#live-group').value;
+  if (q && ![i.member, i.group, i.title, i.channelName].some((s) => (s || '').toLowerCase().includes(q))) return false;
+  if (g === '__fav') return state.fav.has(i.member);
+  if (g === '__none') return !i.group;
+  if (g) return i.group === g;
+  return true;
+}
+
+function renderLiveLists() {
+  const d = state.data;
+  const ok = (i) => passOrg(i.member) && passLive(i);
+  fillCards($('#live-list'), d.live.filter(ok), '条件に合うライブ中の配信はありません');
+  fillCards($('#other-live-list'), d.otherLive.filter(ok), 'ありません');
 }
 
 // ---------- ☆ 優先表示 ----------
@@ -437,12 +458,10 @@ function renderEventMenu() {
 }
 
 // ---------- 全体の描画 ----------
-// 右上の「更新 19:49（3分前の情報）」
+// 右上の「更新 12/13(日) 20:54」 (表示中のデータを取得した時刻)
 function updatedText() {
   if (!state.data) return;
-  const t = new Date(state.data.updatedAt);
-  const m = Math.max(0, Math.floor((Date.now() - t) / 60000));
-  $('#updated').textContent = `更新 ${fmtClock.format(t)}（${m ? `${m}分前` : 'たった今'}の情報）`;
+  $('#updated').textContent = `更新 ${fmtTime.format(new Date(state.data.updatedAt))}`;
 }
 
 // 「○分経過」「あと○分」の文字だけを書き換える (画像などは触らない)
@@ -460,8 +479,7 @@ function renderLists() {
   const byOrg = (i) => passOrg(i.member);
   const favOnly = (i) => !state.favOnly || state.fav.has(i.member);
   renderOrgChips();
-  fillCards($('#live-list'), d.live.filter(byOrg), '今ライブ中の配信はありません');
-  fillCards($('#other-live-list'), d.otherLive.filter(byOrg), 'ありません');
+  renderLiveLists();
   fillCards($('#upcoming-list'), d.upcoming.filter(byOrg), '配信予定の枠はありません');
   fillCards($('#other-upcoming-list'), d.otherUpcoming.filter(byOrg), 'ありません');
   fillCards($('#archive-list'), (d.archives || []).filter(byOrg).filter(favOnly), 'アーカイブはありません');
@@ -506,12 +524,22 @@ function render() {
 // - 画面を新しくするのは: 初回 / 画面の切り替え / ブラウザのタブに戻った時 / ↻ / 引っ張って更新 / お知らせボタン
 // - それ以外 (1分ごとの裏の確認) は画面を変えず、通知と「新しい情報があります」の表示だけ
 // - データが変わっていなければ、どの場合も作り直さない
+// - 裏の確認は、まず小さな version.json (更新時刻だけ) を読み、変わっていた時だけ本体を読む (通信量を軽く)
 let loading = null;
 async function load({ apply = false, manual = false } = {}) {
   if (loading) return loading; // 同時に何度も取りに行かない
   loading = (async () => {
     let d;
     try {
+      if (state.data && !manual) {
+        const v = await noCache('version.json').catch(() => null);
+        const latestAt = v?.events?.[state.eventId];
+        const known = (state.pending || state.data).updatedAt;
+        if (latestAt && latestAt === known) {
+          if (apply && state.pending) applyPending();
+          return;
+        }
+      }
       d = await loadData(state.eventId);
     } catch (e) {
       console.error(e);
@@ -582,6 +610,8 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(
 $('#reload').addEventListener('click', refreshNow);
 $('#update-banner').addEventListener('click', applyPending);
 $('#member-search').addEventListener('input', memberRows);
+$('#live-search').addEventListener('input', renderLiveLists);
+$('#live-group').addEventListener('change', renderLiveLists);
 $('#group-filter').addEventListener('change', memberRows);
 $('#watch-top').addEventListener('click', () => {
   const names = [...new Set((state.data?.live || []).filter((i) => passOrg(i.member))

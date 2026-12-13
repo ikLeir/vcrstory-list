@@ -10,7 +10,7 @@
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <title>VCR 配信一覧</title>
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="style.css?v=20261213d">
+  <link rel="stylesheet" href="style.css?v=20261213e">
 </head>
 <body>
   <header class="top">
@@ -46,6 +46,10 @@
     <!-- 配信中 -->
     <section id="view-live" class="panel">
       <div class="org-chips" data-org-chips></div>
+      <div class="member-tools">
+        <input type="search" id="live-search" placeholder="名前・所属・タイトルで検索">
+        <select id="live-group" aria-label="所属（事務所）で絞り込み"></select>
+      </div>
       <div class="panel-tools">
         <button type="button" class="btn small" id="watch-top">配信中の上位をまとめて見る</button>
       </div>
@@ -184,7 +188,7 @@
   </div>
 
   <div id="toast" class="toast" hidden></div>
-  <script src="common.js?v=20261213d"></script>
-  <script src="app.js?v=20261213d"></script>
+  <script src="common.js?v=20261213e"></script>
+  <script src="app.js?v=20261213e"></script>
 </body>
 </html>

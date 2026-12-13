@@ -2,6 +2,7 @@
 public/data.json
 public/data/
 public/events.json
+public/version.json
 
 # 秘密の情報 (APIキー等) は絶対にコミットしない
 .env
