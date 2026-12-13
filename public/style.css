@@ -291,3 +291,10 @@ textarea {
 .about { margin-top: 6px; }
 .about summary { cursor: pointer; }
 .about a { color: var(--sub); text-decoration: underline; }
+
+/* 参加者一覧に未登録の人の配信 */
+.new-member {
+  position: absolute; bottom: 8px; left: 8px;
+  padding: 1px 6px; border-radius: 4px; background: rgba(0,0,0,.75); border: 1px dashed #ffb84d;
+  font-size: 11px; color: #ffb84d;
+}

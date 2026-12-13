@@ -99,6 +99,9 @@ const notifyCfg =
 
 const channelCache = await readJson(`${CACHE}/channel-ids.json`, {});
 const prevState = await readJson(`${CACHE}/state.json`, null);
+const ytIcons = await readJson(`${CACHE}/yt-icons.json`, {}); // チャンネルID -> { url, at }
+const discoverCache = await readJson(`${CACHE}/discover.json`, {}); // 未登録の配信探し (Twitch のゲームID・YouTube の検索結果)
+const orgText = new WeakMap(); // 配信 -> 組織の推測に使う追加の文字 (Twitch のタグ)
 
 // ---------- YouTube ----------
 let ytUnits = 0;
@@ -271,7 +274,28 @@ async function processEvent(ev) {
       return { items: [], archives: [], clips: prevData?.clips || [], icons: {} };
     }),
   ]);
-  const all = [...yRes.items, ...tRes.items];
+  // 参加者一覧に未登録の人の配信 (タイトルに「VCR」などがある物だけ)
+  let found = [];
+  if (ev.discover !== false) {
+    const strong = (title) => keywords.find(([k]) => norm(title).includes(k))?.[1] || null;
+    const names = new Map(participants.map((p) => [normName(p.name), p.name]));
+    const nameOf = (channelName) => names.get(normName(channelName)) || channelName; // 同じ名前の参加者がいればその名前で
+    const knownLogins = new Set(participants.map((p) => p.twitch).filter(Boolean));
+    const knownChannels = new Set(Object.values(yRes.channelIds || {}));
+    const knownVideos = new Set(yRes.items.map((i) => i.videoId));
+    const [dy, dt] = await Promise.all([
+      discoverYouTube(ev, knownChannels, knownVideos, nameOf, strong).catch((e) => {
+        errors.push(`未登録の配信の検索（YouTube）に失敗: ${e.message}`);
+        return [];
+      }),
+      discoverTwitch(ev, knownLogins, nameOf, strong).catch((e) => {
+        errors.push(`未登録の配信の検索（Twitch）に失敗: ${e.message}`);
+        return [];
+      }),
+    ]);
+    found = [...dy, ...dt];
+  }
+  const all = [...yRes.items, ...tRes.items, ...found];
   const icons = { ...yRes.icons, ...tRes.icons };
 
   // アーカイブは前回の分とまとめ、期限切れを消す
@@ -292,7 +316,7 @@ async function processEvent(ev) {
   const inferred = await readJson(`${CACHE}/orgs-${ev.id}.json`, {});
   const orgKw = orgDefs.map((o) => [o.id, (o.keywords || []).map(norm).filter(Boolean)]);
   for (const it of [...all, ...archives]) {
-    const t = norm(it.title);
+    const t = norm(`${it.title} ${orgText.get(it) || ''}`);
     const hit = orgKw.find(([, kws]) => kws.some((k) => t.includes(k)));
     if (hit) inferred[it.member] = { org: hit[0], at: now.toISOString() };
   }
@@ -314,7 +338,8 @@ async function processEvent(ev) {
     eventEnd: ev.end || null,
     inEvent,
     source: directory.syncedAt ? { name: ev.directory?.name || '参加者一覧', url: ev.directory?.page || '', syncedAt: directory.syncedAt } : null,
-    orgs: orgDefs.map((o) => ({ id: o.id, name: o.name })),
+    // keywords はページがその場の最新タイトルから組織を推測するのに使う
+    orgs: orgDefs.map((o) => ({ id: o.id, name: o.name, keywords: o.keywords || [] })),
     // 中継役 (Cloudflare) がその場で判定するためのルール
     match: { keywords: ev.keywords || [], eventKeywords: ev.eventKeywords || [], twitchGames: ev.twitchGames || [] },
     members: participants.map((p) => {
@@ -482,18 +507,19 @@ async function fetchYouTube(ev, participants, judge, archiveMs, errors) {
     }
   }
 
-  const icons = {};
-  for (const ids of chunk([...channelOf.keys()], 50)) {
+  // アイコンは1日1回だけ取り直す (YouTube の無料枠の節約)
+  const need = [...channelOf.keys()].filter((id) => !ytIcons[id] || now - new Date(ytIcons[id].at) >= 24 * HOUR);
+  for (const ids of chunk(need, 50)) {
     try {
       const j = await yt('channels', { part: 'snippet', id: ids.join(',') });
-      for (const c of j.items || []) {
-        const p = channelOf.get(c.id);
-        if (p) icons[p.name] = c.snippet.thumbnails?.default?.url || '';
-      }
+      for (const id of ids) ytIcons[id] = { url: '', at: now.toISOString() };
+      for (const c of j.items || []) ytIcons[c.id] = { url: c.snippet.thumbnails?.default?.url || '', at: now.toISOString() };
     } catch (e) {
       errors.push(`YouTube アイコンの取得に失敗: ${e.message}`);
     }
   }
+  const icons = {};
+  for (const [id, p] of channelOf) if (ytIcons[id]?.url) icons[p.name] = ytIcons[id].url;
   return { items, archives, icons, channelIds };
 }
 
@@ -523,23 +549,7 @@ async function fetchTwitch(ev, participants, judge, archiveMs, inEvent, prevData
       if (!p) continue;
       liveStreamIds.add(s.id);
       if (s.game_id && twitchGames.includes(norm(s.game_name))) gtaGameIds.add(s.game_id);
-      items.push({
-        id: `tw:${s.id}`,
-        platform: 'twitch',
-        status: 'live',
-        member: p.name,
-        group: p.group || '',
-        channelName: s.user_name,
-        title: s.title,
-        url: `https://www.twitch.tv/${s.user_login}`,
-        login: s.user_login,
-        thumbnail: s.thumbnail_url.replace('{width}', '480').replace('{height}', '270') + `?t=${now_t}`,
-        startAt: s.started_at,
-        scheduledAt: null,
-        viewers: s.viewer_count,
-        game: s.game_name || '',
-        ...judge({ title: s.title, game: s.game_name }),
-      });
+      items.push({ ...twitchLiveItem(s, p.name, p.group), ...judge({ title: s.title, game: s.game_name }) });
     }
     const ju = await helix(`users?${logins.map((l) => `login=${encodeURIComponent(l)}`).join('&')}`);
     for (const u of ju.data || []) {
@@ -634,6 +644,122 @@ async function fetchTwitch(ev, participants, judge, archiveMs, inEvent, prevData
   return { items, archives, clips, icons };
 }
 const clipsUpdated = new Map();
+
+// Twitch の配信 (helix streams の1件) を一覧の形にする
+function twitchLiveItem(s, member, group) {
+  const item = {
+    id: `tw:${s.id}`,
+    platform: 'twitch',
+    status: 'live',
+    member,
+    group: group || '',
+    channelName: s.user_name,
+    title: s.title,
+    url: `https://www.twitch.tv/${s.user_login}`,
+    login: s.user_login,
+    thumbnail: s.thumbnail_url.replace('{width}', '480').replace('{height}', '270') + `?t=${now.getTime()}`,
+    startAt: s.started_at,
+    scheduledAt: null,
+    viewers: s.viewer_count,
+    game: s.game_name || '',
+  };
+  orgText.set(item, (s.tags || []).join(' ')); // 組織の推測にタグも使う (サイトのデータには入れない)
+  return item;
+}
+
+// --- 一覧に未登録の参加者の配信を見つける (YouTube / Twitch の公式 API だけを使う) ---
+// strong(title) は「VCR」などイベント名そのもののキーワードに当たった時だけ、その言葉を返す
+async function twitchGameId(name) {
+  const key = `game:${norm(name)}`;
+  if (discoverCache[key]) return discoverCache[key];
+  const j = await helix(`games?name=${encodeURIComponent(name)}`);
+  const id = j.data?.[0]?.id || null;
+  if (id) discoverCache[key] = id;
+  return id;
+}
+
+async function discoverTwitch(ev, knownLogins, nameOf, strong) {
+  if (!TW_ID || !TW_SECRET) return [];
+  const pages = settings.discoverTwitchPages ?? 3; // 1ページ = 視聴者の多い順に100配信
+  const out = [];
+  for (const game of ev.twitchGames || []) {
+    const gid = await twitchGameId(game);
+    if (!gid) continue;
+    let after = '';
+    for (let i = 0; i < pages; i++) {
+      const j = await helix(`streams?game_id=${gid}&language=ja&first=100${after ? `&after=${encodeURIComponent(after)}` : ''}`);
+      for (const s of j.data || []) {
+        const login = s.user_login.toLowerCase();
+        const kw = strong(s.title);
+        if (knownLogins.has(login) || !kw) continue;
+        knownLogins.add(login);
+        out.push({
+          ...twitchLiveItem(s, nameOf(s.user_name), ''),
+          discovered: true,
+          matched: true,
+          reason: `タイトルに「${kw}」（参加者一覧に未登録）`,
+        });
+      }
+      after = j.pagination?.cursor;
+      if (!after) break;
+    }
+  }
+  return out;
+}
+
+async function discoverYouTube(ev, knownChannels, knownVideos, nameOf, strong) {
+  if (!YT_KEY || !(ev.keywords || []).length) return [];
+  const key = `yt:${ev.id}`;
+  const c = discoverCache[key] || { at: null, ids: [] };
+  let ids = c.ids || [];
+  // 検索は1回で無料枠を100使うので間隔をあける。見つけた動画は毎回 videos.list (50件で1) で状態を確認する
+  const every = (settings.discoverYouTubeMinutes ?? 120) * 60e3;
+  if (!c.at || now - new Date(c.at) >= every) {
+    const j = await yt('search', {
+      part: 'id', type: 'video', eventType: 'live', maxResults: 50,
+      q: ev.keywords.join('|'), regionCode: 'JP', relevanceLanguage: 'ja',
+    });
+    ytUnits += 99; // search は1回100 (yt() は1と数えている)
+    ids = [...new Set([...ids, ...(j.items || []).map((i) => i.id?.videoId).filter(Boolean)])];
+    c.at = now.toISOString();
+  }
+  ids = ids.filter((id) => !knownVideos.has(id));
+  const out = [];
+  const keep = [];
+  for (const part of chunk(ids, 50)) {
+    const j = await yt('videos', { part: 'snippet,liveStreamingDetails', id: part.join(',') });
+    for (const v of j.items || []) {
+      if (v.snippet.liveBroadcastContent !== 'live' || knownChannels.has(v.snippet.channelId)) continue;
+      const kw = strong(v.snippet.title);
+      if (!kw) continue;
+      keep.push(v.id);
+      const lsd = v.liveStreamingDetails || {};
+      const th = v.snippet.thumbnails || {};
+      out.push({
+        id: `yt:${v.id}`,
+        platform: 'youtube',
+        status: 'live',
+        member: nameOf(v.snippet.channelTitle),
+        group: '',
+        channelName: v.snippet.channelTitle,
+        title: v.snippet.title,
+        url: `https://www.youtube.com/watch?v=${v.id}`,
+        videoId: v.id,
+        thumbnail: (th.high || th.medium || th.default || {}).url || '',
+        startAt: lsd.actualStartTime || null,
+        scheduledAt: lsd.scheduledStartTime || null,
+        viewers: lsd.concurrentViewers ? Number(lsd.concurrentViewers) : null,
+        game: '',
+        discovered: true,
+        matched: true,
+        reason: `タイトルに「${kw}」（参加者一覧に未登録）`,
+      });
+    }
+  }
+  c.ids = keep.slice(0, 100); // 配信が終わった物は次から確認しない
+  discoverCache[key] = c;
+  return out;
+}
 
 // ---------- 新着動画 (config/feeds.json の各セクション = 1タブ) ----------
 async function fetchFeeds() {
@@ -799,6 +925,8 @@ const def = results.find((r) => r.ev.id === defaultEvent);
 if (def) await writeJson(`${OUT}/data.json`, def.data);
 
 await writeJson(`${CACHE}/channel-ids.json`, channelCache);
+await writeJson(`${CACHE}/yt-icons.json`, ytIcons);
+await writeJson(`${CACHE}/discover.json`, discoverCache);
 // どこかの取得に丸ごと失敗した時は、次回の一斉通知を避けるため前回のライブIDも残す
 const failed = results.some((r) => r.data.errors.some((e) => /^(YouTube|Twitch) の取得に失敗/.test(e)));
 const keepIds = failed && prevState?.liveIds ? prevState.liveIds : [];

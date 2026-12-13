@@ -8,5 +8,7 @@
   "rssVideosPerChannel": 5,
   "playlistFallbackMax": 20,
   "notifyMaxPerRun": 8,
-  "clipsRefreshMinutes": 60
+  "clipsRefreshMinutes": 60,
+  "discoverYouTubeMinutes": 120,
+  "discoverTwitchPages": 3
 }

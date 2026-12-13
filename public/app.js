@@ -174,6 +174,7 @@ function card(item, { actions = true } = {}) {
       item.thumbnail ? h('img', { src: item.thumbnail, alt: '', loading: 'lazy' }) : null,
       h('span', { class: `badge ${item.status}` }, BADGE[item.status] || ''),
       h('span', { class: `plat ${item.platform}` }, platLabel),
+      item.discovered ? h('span', { class: 'new-member', title: '参加者一覧にまだ載っていない人の配信です（タイトルから見つけました）' }, '一覧に未登録') : null,
       views ? h('span', { class: 'viewers' }, views) : null,
     ),
     h('div', { class: 'body' },
@@ -474,15 +475,30 @@ function updatedText() {
 
 // ---------- その場で最新を取る (中継役) ----------
 // GitHub のデータに、中継役が取った最新の配信状況 (Twitch 全員・YouTube の配信中/予約枠の状態) を重ねる
+// その場の最新タイトルからも所属組織を推測する (設定ファイルで決めた人はそのまま)
+function guessOrgs(d, items) {
+  const low = (s) => (s || '').normalize('NFKC').toLowerCase();
+  const orgKw = (d.orgs || []).map((o) => [o.id, (o.keywords || []).map(low).filter(Boolean)]);
+  const guess = new Map();
+  for (const i of items) {
+    const t = low(i.title);
+    const hit = orgKw.find(([, kws]) => kws.some((k) => t.includes(k)));
+    if (hit) guess.set(i.member, hit[0]);
+  }
+  if (!guess.size) return d.members;
+  return d.members.map((m) => (guess.has(m.name) && (!m.org || m.orgInferred) ? { ...m, org: guess.get(m.name), orgInferred: true } : m));
+}
+
 function mergeLatest(d, latest) {
   const yt = latest.youtube || {};
   const live = [];
   const up = [];
   for (const i of [...d.live, ...d.otherLive]) {
-    if (i.platform !== 'youtube') continue; // Twitch は最新の物に入れ替える
+    // Twitch は最新の物に入れ替える。ただし参加者一覧に未登録の人 (中継役は見ていない) はそのまま残す
+    if (i.platform !== 'youtube' && !i.discovered) continue;
     const y = yt[i.videoId];
     if (!y) live.push(i);
-    else if (y.status === 'live') live.push({ ...i, viewers: y.viewers ?? i.viewers });
+    else if (y.status === 'live') live.push({ ...i, title: y.title || i.title, viewers: y.viewers ?? i.viewers });
   }
   for (const i of [...d.upcoming, ...d.otherUpcoming]) {
     const y = yt[i.videoId];
@@ -495,6 +511,7 @@ function mergeLatest(d, latest) {
   const bySched = (a, b) => new Date(a.scheduledAt || 0) - new Date(b.scheduledAt || 0);
   return {
     ...d,
+    members: guessOrgs(d, [...live, ...up]),
     freshAt: latest.at,
     live: live.filter((i) => i.matched).sort(byStart),
     otherLive: live.filter((i) => !i.matched).sort(byStart),
