@@ -1,0 +1,7 @@
+# GitHub Actions の部品 (actions/checkout など) に新しい版が出たら、更新の提案 (Pull request) を作ってもらう
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

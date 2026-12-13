@@ -46,6 +46,7 @@ jobs:
           TWITCH_CLIENT_SECRET: ${{ secrets.TWITCH_CLIENT_SECRET }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          NOTIFY_CONFIG: ${{ secrets.NOTIFY_CONFIG }}
 
       - name: 今回の状態を保存
         if: always() && hashFiles('.cache/state.json') != ''

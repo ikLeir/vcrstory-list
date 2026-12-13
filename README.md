@@ -9,7 +9,7 @@
 |---|---|
 | 参加者リスト（名前・所属・チャンネル） | `config/participants.json` |
 | 判定の設定（キーワード・開催期間・参加者の同期元など） | `config/settings.json` |
-| 閉じていても通知する配信者（Discord / ntfy） | `config/notify.json` |
+| 閉じていても通知する配信者（Discord / ntfy） | GitHub の Secret `NOTIFY_CONFIG`（非公開） |
 | 配信情報を取得・通知するスクリプト | `scripts/fetch.mjs` |
 | サイト本体（スマホ対応ページ） | `public/`（`index.html` / `app.js` / `common.js` / `style.css` / `sw.js`） |
 | まとめて見る（マルチビュー） | `public/multi.html` / `public/multi.js` |
@@ -55,6 +55,9 @@
 - YouTube の APIキー、Twitch の Client Secret を、ファイル・ログ・チャット・Web に貼らない。
 - APIキーは GitHub の「Secrets」にだけ入れる。設定ファイルやスクリプトに直接書かない。
 
+### 公開リポジトリについて
+- このリポジトリは公開（Public）。通知する配信者のリストなど、見られたくない物はファイルに書かず Secrets に入れる。
+
 ### ファイルの扱い
 - 既存のファイルを勝手に上書きしない。
 - 大事なフォルダを勝手に移動・名前変更しない。
@@ -72,7 +75,7 @@ GitHub Actions（10分ごとに自動実行）
   ├ YouTube: 参加者チャンネルの RSS で最新動画を取得 → API でライブ中/配信予定か判定
   ├ Twitch : 参加者の配信状況を API で取得
   ├ VCR STORY の配信かを判定
-  ├ 新しく始まった配信を Discord / ntfy に通知（config/notify.json の配信者だけ）
+  ├ 新しく始まった配信を Discord / ntfy に通知（Secret NOTIFY_CONFIG の配信者だけ）
   └ data.json を作り、public/ と一緒に GitHub Pages に公開
 ページ（スマホ可）が data.json を1分ごとに読み直して表示・通知
 ```
@@ -82,7 +85,7 @@ GitHub Actions（10分ごとに自動実行）
 - **参加者**：全参加者を1行ずつ表示。検索、所属での絞り込み、並び替え（配信中・視聴者数・名前・所属）。
 - **☆**：配信開始を通知する配信者に追加。**＋**：まとめて見るに追加。
 - **まとめて見る**：選んだ配信を1画面で同時に再生（スマホ4つ・PC9つまで。音はミュートで開始）。
-- **通知**：☆ の一覧、ブラウザ通知の設定、`notify.json` 用の内容をコピーするボタン。
+- **通知**：☆ の一覧、ブラウザ通知の設定、`NOTIFY_CONFIG` 用の内容をコピーするボタン。
 
 ### 参加者データの出典
 - 参加者は [VCR STORY Directory](https://vcrstory-directory.vcrstory-directory.workers.dev/) の公開データを10分に1回読み込んで、自動で追加している（本人の X か配信で参加を確認した人だけが載っている一覧）。
@@ -102,7 +105,7 @@ GitHub Actions（10分ごとに自動実行）
 
 ### 通知
 - **ページを開いている間**：☆ を付けた配信者の配信が始まると、ブラウザ通知と画面内のお知らせを出す。iPhone はホーム画面に追加してから開く。☆ はその端末のブラウザにだけ保存される。
-- **閉じていても（Discord / ntfy）**：GitHub Actions が、`config/notify.json` に書いた配信者の配信開始を送る。
+- **閉じていても（Discord / ntfy）**：GitHub Actions が、Secret `NOTIFY_CONFIG` に入れた配信者の配信開始を送る（公開リポジトリに置かないので、リストは他の人に見えない）。
   - `members`：通知する配信者の名前のリスト。サイトの「通知」タブの「内容をコピー」で作れる。
   - `all`：`true` で全員を通知。`includeUnmatched`：`true` でキーワード無しの配信も通知。
   - 一度に大量に始まった時は、1回あたり8件まで送り、残りは「ほか○人」とまとめる。
@@ -132,6 +135,7 @@ GitHub Actions（10分ごとに自動実行）
    - `TWITCH_CLIENT_SECRET`
    - `DISCORD_WEBHOOK_URL`（Discord に通知する場合。下の 4. 参照）
    - `NTFY_TOPIC`（ntfy に通知する場合。下の 5. 参照）
+   - `NOTIFY_CONFIG`（通知する配信者のリスト。下の 6. 参照）
 4. Settings → Pages → Source を **GitHub Actions** にする。
 5. Actions タブ →「配信情報を更新して公開」→ Run workflow で1回実行する。
 6. `https://（ユーザー名）.github.io/（リポジトリ名）/` をスマホで開く。
@@ -149,7 +153,7 @@ GitHub Actions（10分ごとに自動実行）
 
 ### 6. 通知する配信者を決める
 1. サイトの ☆ で配信者を選ぶ →「通知」タブ →「内容をコピー」。
-2. GitHub で `config/notify.json` を開き、鉛筆ボタンで中身を貼り替えて保存（Commit changes）。
+2. GitHub の Settings → Secrets and variables → Actions で `NOTIFY_CONFIG` を作る（2回目からは鉛筆ボタンで中身を貼り替える）。
 
 ### 参加者を追加・修正する
 Directory に載った人は自動で追加される。載っていない人を足したい時や、直したい時は次のとおり。

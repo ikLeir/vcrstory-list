@@ -438,7 +438,7 @@ $('#copy-json').addEventListener('click', async () => {
   const text = $('#notify-json').value;
   try {
     await navigator.clipboard.writeText(text);
-    showToast('コピーしました。GitHub の config/notify.json に貼り付けてください');
+    showToast('コピーしました。GitHub の Secrets の NOTIFY_CONFIG に貼り付けてください');
   } catch {
     $('#notify-json').select();
     showToast('自動でコピーできませんでした。枠の中を長押ししてコピーしてください');

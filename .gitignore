@@ -5,5 +5,11 @@ public/data.json
 .env
 .env.*
 
+# 通知する配信者のリストは GitHub の Secret「NOTIFY_CONFIG」に入れる (公開しない)
+config/notify.json
+
+# GitHub Actions が作る一時データ
+.cache/
+
 # 作業記録は公開しない
 作業記録/

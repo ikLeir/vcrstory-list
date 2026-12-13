@@ -4,9 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#111318">
+  <!-- セキュリティ: 読み込んでいい物を、このサイト自身と YouTube / Twitch の画像だけに限定 -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://i.ytimg.com https://yt3.ggpht.com https://yt3.googleusercontent.com https://static-cdn.jtvnw.net; connect-src 'self'; frame-src 'none'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <!-- 外部サイトには、どのページから来たかを送らず、ドメインだけ送る -->
+  <meta name="referrer" content="strict-origin-when-cross-origin">
   <title>VCR STORY 配信一覧</title>
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=20261213c">
 </head>
 <body>
   <header class="top">
@@ -89,7 +93,7 @@
 
       <div class="box">
         <h2>Discord・ntfy に通知（閉じていても届く）</h2>
-        <p class="hint">GitHub の <code>config/notify.json</code> を下の内容に書きかえると、☆ の配信者の配信開始が Discord / ntfy アプリに届きます（約10分ごとに確認）。</p>
+        <p class="hint">下の「内容をコピー」を押し、GitHub の Secrets に <code>NOTIFY_CONFIG</code> という名前で貼ると、☆ の配信者の配信開始が Discord / ntfy アプリに届きます（約10分ごとに確認）。Secrets なので、リストは他の人には見えません。</p>
         <label class="row-check"><input type="checkbox" id="notify-all"> ☆ に関係なく全員を通知する（数が多いので注意）</label>
         <textarea id="notify-json" rows="6" readonly></textarea>
         <button id="copy-json" type="button" class="btn">内容をコピー</button>
@@ -114,7 +118,7 @@
   </div>
 
   <div id="toast" class="toast" hidden></div>
-  <script src="common.js"></script>
-  <script src="app.js"></script>
+  <script src="common.js?v=20261213c"></script>
+  <script src="app.js?v=20261213c"></script>
 </body>
 </html>

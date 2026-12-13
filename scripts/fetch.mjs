@@ -34,7 +34,26 @@ async function writeJson(path, data) {
 
 const settings = await readJson('config/settings.json', null);
 if (!settings) throw new Error('config/settings.json が読めません');
-const notifyCfg = await readJson('config/notify.json', { all: false, includeUnmatched: false, members: [] });
+// 通知する配信者のリスト。公開しないように GitHub の Secret「NOTIFY_CONFIG」から読む
+// (手元で試す時用に config/notify.json があればそれも読む)
+function loadNotifyConfig() {
+  const fallback = { all: false, includeUnmatched: false, members: [] };
+  const raw = env.NOTIFY_CONFIG;
+  if (!raw) return null;
+  try {
+    const c = JSON.parse(raw);
+    return {
+      all: c.all === true,
+      includeUnmatched: c.includeUnmatched === true,
+      members: Array.isArray(c.members) ? c.members.filter((m) => typeof m === 'string').slice(0, 500) : [],
+    };
+  } catch {
+    errors.push('NOTIFY_CONFIG の形式が正しくありません（サイトの「内容をコピー」で作った物を貼ってください）');
+    return fallback;
+  }
+}
+const notifyCfg =
+  loadNotifyConfig() ?? (await readJson('config/notify.json', { all: false, includeUnmatched: false, members: [] }));
 const localParticipants = await readJson('config/participants.json', []);
 const channelCache = await readJson(`${CACHE}/channel-ids.json`, {});
 const dirCache = await readJson(`${CACHE}/directory.json`, null);
@@ -79,19 +98,30 @@ async function syncDirectory() {
     const r = await fetch(url, { headers: { 'User-Agent': 'vcrstory-list (stream list bot)' } });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const text = await r.text();
+    if (text.length > 2_000_000) throw new Error('データが大きすぎます');
     const rows = [];
+    const maxRows = settings.directoryMaxRows ?? 400;
+    // 外部のデータなので、形がおかしい物は取り込まない (乗っ取り・誤記の対策)
+    const clean = (s, max) => (typeof s === 'string' ? s.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, max) : '');
     for (const line of text.split('\n')) {
+      if (rows.length >= maxRows) {
+        errors.push(`参加者一覧 (Directory) が ${maxRows} 人を超えたため、それ以降は取り込んでいません`);
+        break;
+      }
       if (!/^\s*\{\s*"name"/.test(line)) continue;
       try {
         const o = JSON.parse(line.trim().replace(/,\s*$/, ''));
-        if (o && typeof o.name === 'string') {
-          rows.push({
-            name: o.name,
-            group: o.org && o.org !== 'Indie / Unknown' ? o.org : '',
-            youtube: o.youtube || '',
-            twitch: twitchLogin(o.twitch),
-          });
-        }
+        const name = clean(o?.name, 60);
+        if (!name) continue;
+        const youtube = clean(o.youtube, 200);
+        const tw = twitchLogin(clean(o.twitch, 200));
+        const row = {
+          name,
+          group: o.org && o.org !== 'Indie / Unknown' ? clean(o.org, 60) : '',
+          youtube: youtube && parseYouTube(youtube) ? youtube : '',
+          twitch: /^[a-z0-9_]{2,25}$/.test(tw) ? tw : '',
+        };
+        if (row.youtube || row.twitch) rows.push(row);
       } catch {
         /* 読めない行は飛ばす */
       }
