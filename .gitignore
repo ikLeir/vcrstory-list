@@ -16,3 +16,6 @@ config/notify.json
 
 # 作業記録は公開しない
 作業記録/
+# 秘密のメモ (絶対に上げない)
+VCR.txt
+VCRサイト.txt
