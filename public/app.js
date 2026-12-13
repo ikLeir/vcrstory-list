@@ -1,17 +1,26 @@
 'use strict';
 
 const REFRESH_MS = 60 * 1000;
+const MAIN_VIEWS = ['live', 'fav', 'upcoming', 'members']; // 上のタブに出る画面
+const VIEW_TITLES = { archive: 'アーカイブ', clips: '切り抜き（Twitch クリップ）', notify: '通知設定' };
 
 const state = {
+  events: { defaultEvent: '', events: [] },
+  eventId: '',
   data: null, // 画面に表示中のデータ
   pending: null, // 取得済みだがまだ画面に反映していない新しいデータ
+  feeds: null,
   itemsById: new Map(),
+  orgOf: new Map(), // 名前 -> { org, orgInferred }
   prevLiveIds: null, // 前回取得時のライブ中ID (初回は null = 通知しない)
   fav: store.getSet(LS.fav),
   multi: store.getSet(LS.multi),
   notifyOther: localStorage.getItem(LS.other) === '1',
   notifyAll: localStorage.getItem(LS.all) === '1',
   sort: 'live',
+  org: '', // 組織の絞り込み ('' = すべて)
+  favOnly: false,
+  view: 'live',
 };
 
 // ---------- ☆ / ＋ ----------
@@ -44,7 +53,7 @@ function setFavLook(btn, on) {
   const name = btn.dataset.name;
   btn.classList.toggle('on', on);
   btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-  btn.setAttribute('aria-label', on ? `${name} の通知を解除` : `${name} を通知`);
+  btn.setAttribute('aria-label', on ? `${name} の☆を外す` : `${name} に☆を付ける`);
   btn.textContent = on ? '★' : '☆';
 }
 
@@ -77,76 +86,147 @@ function updateMultiBar() {
   const names = [...state.multi];
   $('#multi-bar').hidden = !names.length;
   $('#multi-count').textContent = `${names.length}人を選択中`;
-  $('#multi-go').href = multiUrl(names);
+  $('#multi-go').href = multiUrl(names, state.eventId);
 }
 
-// 右上の「更新 19:49（3分前の情報）」
-function updatedText() {
-  if (!state.data) return;
-  const t = new Date(state.data.updatedAt);
-  const m = Math.max(0, Math.floor((Date.now() - t) / 60000));
-  $('#updated').textContent = `更新 ${fmtClock.format(t)}（${m ? `${m}分前` : 'たった今'}の情報）`;
+// ---------- 組織 ----------
+function orgName(id) {
+  return state.data?.orgs?.find((o) => o.id === id)?.name || '';
 }
 
-// 「○分経過」「あと○分」の文字だけを書き換える (画像などは触らない)
-function updateTimes() {
-  updatedText();
-  for (const el of document.querySelectorAll('.time[data-id]')) {
-    const item = state.itemsById.get(el.dataset.id);
-    if (item) el.textContent = timeText(item) + (item.game ? ` ・ ${item.game}` : '');
+function orgTag(name) {
+  const o = state.orgOf.get(name);
+  if (!o?.org) return null;
+  return h('span', { class: `org-tag${o.orgInferred ? ' guess' : ''}`, title: o.orgInferred ? '配信タイトルからの推測' : '' },
+    orgName(o.org) + (o.orgInferred ? '?' : ''));
+}
+
+function passOrg(name) {
+  if (!state.org) return true;
+  const o = state.orgOf.get(name);
+  if (state.org === '__none') return !o?.org;
+  return o?.org === state.org;
+}
+
+function renderOrgChips() {
+  const d = state.data;
+  const orgs = d.orgs || [];
+  const counts = new Map();
+  let none = 0;
+  for (const m of d.members) {
+    if (m.org) counts.set(m.org, (counts.get(m.org) || 0) + 1);
+    else none++;
+  }
+  const chip = (id, label) =>
+    h('button', {
+      type: 'button', class: `chip${state.org === id ? ' on' : ''}`, 'aria-pressed': state.org === id ? 'true' : 'false',
+      onclick: () => { state.org = state.org === id && id ? '' : id; renderLists(); },
+    }, label);
+  for (const box of document.querySelectorAll('[data-org-chips]')) {
+    box.hidden = !orgs.length;
+    box.replaceChildren(
+      chip('', 'すべて'),
+      ...orgs.map((o) => chip(o.id, `${o.name} ${counts.get(o.id) || 0}`)),
+      chip('__none', `未判明 ${none}`),
+    );
   }
 }
 
-// ---------- 配信カード ----------
+// ---------- カード ----------
 function timeText(item) {
   const now = Date.now();
-  if (item.status === 'live' && item.startAt) {
-    return `${fmtClock.format(new Date(item.startAt))} 開始（${duration(now - new Date(item.startAt))}経過）`;
+  const s = item.startAt ? new Date(item.startAt) : null;
+  switch (item.status) {
+    case 'live':
+      return s ? `${fmtClock.format(s)} 開始（${duration(now - s)}経過）` : '';
+    case 'upcoming': {
+      if (!item.scheduledAt) return '';
+      const t = new Date(item.scheduledAt);
+      const diff = t - now;
+      return `${fmtTime.format(t)}（${diff > 0 ? `あと${duration(diff)}` : '開始待ち'}）`;
+    }
+    case 'archive':
+      return s ? `${fmtTime.format(s)}〜${item.endAt ? `（${duration(new Date(item.endAt) - s)}）` : ''}` : '';
+    case 'clip':
+      return s ? `${fmtTime.format(s)} ・ ${Math.round(item.duration || 0)}秒${item.creator ? ` ・ 作成 ${item.creator}` : ''}` : '';
+    default:
+      return s ? fmtTime.format(s) : '';
   }
-  if (item.status === 'upcoming' && item.scheduledAt) {
-    const t = new Date(item.scheduledAt);
-    const diff = t - now;
-    return `${fmtTime.format(t)}（${diff > 0 ? `あと${duration(diff)}` : '開始待ち'}）`;
-  }
-  return '';
 }
 
-function card(item) {
+const BADGE = { live: 'LIVE', upcoming: '予定', archive: 'アーカイブ', clip: 'クリップ', video: '動画' };
+
+function card(item, { actions = true } = {}) {
   const platLabel = item.platform === 'youtube' ? 'YouTube' : 'Twitch';
+  const views = item.viewers != null
+    ? `${item.status === 'live' ? '👁' : '▶'} ${item.viewers.toLocaleString()}` : null;
   return h('article', { class: 'card' },
     h('a', { class: 'thumb', href: item.url, target: '_blank', rel: 'noopener' },
       item.thumbnail ? h('img', { src: item.thumbnail, alt: '', loading: 'lazy' }) : null,
-      h('span', { class: `badge ${item.status}` }, item.status === 'live' ? 'LIVE' : '予定'),
+      h('span', { class: `badge ${item.status}` }, BADGE[item.status] || ''),
       h('span', { class: `plat ${item.platform}` }, platLabel),
-      item.viewers != null ? h('span', { class: 'viewers' }, `👁 ${item.viewers.toLocaleString()}`) : null,
+      views ? h('span', { class: 'viewers' }, views) : null,
     ),
     h('div', { class: 'body' },
       item.icon ? h('img', { class: 'icon', src: item.icon, alt: '', loading: 'lazy' }) : h('span', { class: 'icon' }),
       h('div', { class: 'info' },
         h('a', { class: 'title', href: item.url, target: '_blank', rel: 'noopener' }, item.title),
-        h('div', { class: 'who' }, item.member, item.group ? h('span', { class: 'group' }, item.group) : null),
+        h('div', { class: 'who' }, item.member, item.group ? h('span', { class: 'group' }, item.group) : null, orgTag(item.member)),
         h('div', { class: 'time', 'data-id': item.id }, timeText(item), item.game ? ` ・ ${item.game}` : ''),
-        item.reason ? h('div', { class: 'reason' }, `判定: ${item.reason}`) : null,
+        item.reason && item.status !== 'clip' ? h('div', { class: 'reason' }, `判定: ${item.reason}`) : null,
       ),
-      h('div', { class: 'actions' }, favBtn(item.member), item.status === 'live' ? multiBtn(item.member) : null),
+      actions ? h('div', { class: 'actions' }, favBtn(item.member), item.status === 'live' ? multiBtn(item.member) : null) : null,
     ),
   );
 }
 
-function fillCards(container, items, emptyText) {
-  container.replaceChildren(...(items.length ? items.map(card) : [h('p', { class: 'empty' }, emptyText)]));
+function fillCards(container, items, emptyText, opts) {
+  container.replaceChildren(...(items.length ? items.map((i) => card(i, opts)) : [h('p', { class: 'empty' }, emptyText)]));
 }
 
-// ---------- 参加者一覧 ----------
+// ---------- 参加者の行 ----------
+function memberRow(m, live, upcoming) {
+  const l = live.get(m.name);
+  const u = upcoming.get(m.name);
+  let status;
+  if (l) {
+    status = h('a', { class: `st live${l.matched ? '' : ' other'}`, href: l.url, target: '_blank', rel: 'noopener', title: l.title },
+      l.matched ? 'LIVE' : 'LIVE（他）', l.viewers != null ? ` ${l.viewers.toLocaleString()}` : '');
+  } else if (u) {
+    status = h('a', { class: 'st upcoming', href: u.url, target: '_blank', rel: 'noopener', title: u.title },
+      `予定 ${fmtTime.format(new Date(u.scheduledAt))}`);
+  } else {
+    status = h('span', { class: 'st off' }, 'オフライン');
+  }
+  return h('li', { class: `member${l ? ' is-live' : ''}` },
+    m.icon ? h('img', { class: 'icon', src: m.icon, alt: '', loading: 'lazy' }) : h('span', { class: 'icon initial' }, m.name.slice(0, 1)),
+    h('div', { class: 'm-main' },
+      h('div', { class: 'm-name' }, m.name),
+      h('div', { class: 'm-sub' }, m.group ? h('span', { class: 'group' }, m.group) : null, orgTag(m.name), status),
+    ),
+    h('div', { class: 'm-links' },
+      m.youtube ? h('a', { class: 'mini youtube', href: m.youtube, target: '_blank', rel: 'noopener', 'aria-label': 'YouTube' }, 'YT') : null,
+      m.twitch ? h('a', { class: 'mini twitch', href: m.twitch, target: '_blank', rel: 'noopener', 'aria-label': 'Twitch' }, 'TW') : null,
+    ),
+    favBtn(m.name),
+    multiBtn(m.name),
+  );
+}
+
+function upcomingByMember(d) {
+  const map = new Map();
+  for (const i of [...d.upcoming, ...d.otherUpcoming]) if (!map.has(i.member)) map.set(i.member, i);
+  return map;
+}
+
 function memberRows() {
   const d = state.data;
   const live = liveByMember(d);
-  const upcoming = new Map();
-  for (const i of [...d.upcoming, ...d.otherUpcoming]) if (!upcoming.has(i.member)) upcoming.set(i.member, i);
-
+  const upcoming = upcomingByMember(d);
   const q = $('#member-search').value.trim().toLowerCase();
   const g = $('#group-filter').value;
   let list = d.members.filter((m) => {
+    if (!passOrg(m.name)) return false;
     if (q && !m.name.toLowerCase().includes(q) && !m.group.toLowerCase().includes(q)) return false;
     if (g === '__fav') return state.fav.has(m.name);
     if (g === '__none') return !m.group;
@@ -176,33 +256,7 @@ function memberRows() {
       lastGroup = m.group;
       rows.push(h('li', { class: 'group-h' }, m.group || '所属なし・不明'));
     }
-    const l = live.get(m.name);
-    const u = upcoming.get(m.name);
-    let status;
-    if (l) {
-      status = h('a', { class: `st live${l.matched ? '' : ' other'}`, href: l.url, target: '_blank', rel: 'noopener', title: l.title },
-        l.matched ? 'LIVE' : 'LIVE（他）', l.viewers != null ? ` ${l.viewers.toLocaleString()}` : '');
-    } else if (u) {
-      status = h('a', { class: 'st upcoming', href: u.url, target: '_blank', rel: 'noopener', title: u.title },
-        `予定 ${fmtTime.format(new Date(u.scheduledAt))}`);
-    } else {
-      status = h('span', { class: 'st off' }, 'オフライン');
-    }
-    rows.push(
-      h('li', { class: `member${l ? ' is-live' : ''}` },
-        m.icon ? h('img', { class: 'icon', src: m.icon, alt: '', loading: 'lazy' }) : h('span', { class: 'icon initial' }, m.name.slice(0, 1)),
-        h('div', { class: 'm-main' },
-          h('div', { class: 'm-name' }, m.name),
-          h('div', { class: 'm-sub' }, m.group ? h('span', { class: 'group' }, m.group) : null, status),
-        ),
-        h('div', { class: 'm-links' },
-          m.youtube ? h('a', { class: 'mini youtube', href: m.youtube, target: '_blank', rel: 'noopener', 'aria-label': 'YouTube' }, 'YT') : null,
-          m.twitch ? h('a', { class: 'mini twitch', href: m.twitch, target: '_blank', rel: 'noopener', 'aria-label': 'Twitch' }, 'TW') : null,
-        ),
-        favBtn(m.name),
-        multiBtn(m.name),
-      ),
-    );
+    rows.push(memberRow(m, live, upcoming));
   }
   if (!rows.length) rows.push(h('li', { class: 'empty' }, '該当する参加者はいません'));
   $('#member-list').replaceChildren(...rows);
@@ -218,13 +272,34 @@ function fillGroupFilter() {
     else none++;
   }
   const opts = [
-    h('option', { value: '' }, `すべて（${state.data.members.length}）`),
+    h('option', { value: '' }, `事務所：すべて（${state.data.members.length}）`),
     h('option', { value: '__fav' }, `☆ のみ（${state.fav.size}）`),
     ...[...counts].sort((a, b) => b[1] - a[1]).map(([g, n]) => h('option', { value: g }, `${g}（${n}）`)),
   ];
   if (none) opts.push(h('option', { value: '__none' }, `所属なし・不明（${none}）`));
   sel.replaceChildren(...opts);
   sel.value = [...sel.options].some((o) => o.value === cur) ? cur : '';
+}
+
+// ---------- ☆ 優先表示 ----------
+function renderFav() {
+  const d = state.data;
+  const live = liveByMember(d);
+  const upcoming = upcomingByMember(d);
+  const isFav = (i) => state.fav.has(i.member);
+  const favLive = [...d.live, ...d.otherLive].filter(isFav).sort((a, b) => (b.viewers ?? 0) - (a.viewers ?? 0));
+  const favUp = [...d.upcoming, ...d.otherUpcoming].filter(isFav).sort((a, b) => new Date(a.scheduledAt) - new Date(b.scheduledAt));
+  const busy = new Set([...favLive, ...favUp].map((i) => i.member));
+  const off = d.members.filter((m) => state.fav.has(m.name) && !busy.has(m.name))
+    .sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+
+  $('#fav-empty').hidden = state.fav.size > 0;
+  $('#c-fav-live').textContent = favLive.length;
+  $('#c-fav-upcoming').textContent = favUp.length;
+  $('#c-fav-off').textContent = off.length;
+  fillCards($('#fav-live'), favLive, '☆ の人は今は配信していません');
+  fillCards($('#fav-upcoming'), favUp, '☆ の人の予定はありません');
+  $('#fav-off').replaceChildren(...(off.length ? off.map((m) => memberRow(m, live, upcoming)) : [h('li', { class: 'empty' }, 'ありません')]));
 }
 
 // ---------- 通知タブ ----------
@@ -234,14 +309,10 @@ function renderNotify() {
   $('#c-fav2').textContent = favs.length;
   $('#fav-chips').replaceChildren(
     ...(favs.length
-      ? favs.map((n) => h('button', { type: 'button', class: 'chip', onclick: () => toggleFav(n), 'aria-label': `${n} を外す` }, n, ' ×'))
+      ? favs.map((n) => h('button', { type: 'button', class: 'chip on', onclick: () => toggleFav(n), 'aria-label': `${n} を外す` }, n, ' ×'))
       : [h('span', { class: 'hint' }, 'まだありません')]),
   );
-  $('#notify-json').value = JSON.stringify(
-    { all: state.notifyAll, includeUnmatched: state.notifyOther, members: favs },
-    null,
-    2,
-  );
+  $('#notify-json').value = JSON.stringify({ all: state.notifyAll, includeUnmatched: state.notifyOther, members: favs }, null, 2);
   updateNotifyStatus();
 }
 
@@ -298,15 +369,113 @@ function checkNewLives(d) {
   state.prevLiveIds = new Set(allLive.map((i) => i.id));
 }
 
-// ---------- 全体 ----------
+// ---------- 新着動画 ----------
+function renderFeed(id) {
+  const sec = state.feeds?.sections?.find((s) => s.id === id);
+  $('#view-title').textContent = sec?.title || '新着動画';
+  $('#feed-desc').textContent = sec
+    ? (sec.empty ? 'まだチャンネルが登録されていません（config/feeds.json に追加すると表示されます）。' : sec.description)
+    : '読み込み中…';
+  fillCards($('#feed-list'), sec?.items || [], sec ? '動画はありません' : '', { actions: false });
+}
+
+async function loadFeeds() {
+  try {
+    state.feeds = await noCache('data/feeds.json');
+  } catch {
+    state.feeds = { sections: [] };
+  }
+  $('#feed-menu').replaceChildren(
+    ...(state.feeds.sections.length
+      ? state.feeds.sections.map((s) => h('li', {}, h('button', { type: 'button', 'data-view': `feed:${s.id}`, onclick: () => setView(`feed:${s.id}`) }, s.title)))
+      : [h('li', { class: 'hint' }, 'ありません')]),
+  );
+  if (state.view.startsWith('feed:')) renderFeed(state.view.slice(5));
+}
+
+// ---------- 画面の切り替え ----------
+function setView(view) {
+  state.view = view;
+  const panelId = view.startsWith('feed:') ? 'view-feed' : `view-${view}`;
+  for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-selected', b.dataset.view === view ? 'true' : 'false');
+  for (const p of document.querySelectorAll('.panel')) p.hidden = p.id !== panelId;
+  const title = $('#view-title');
+  title.hidden = MAIN_VIEWS.includes(view);
+  if (!view.startsWith('feed:')) title.textContent = VIEW_TITLES[view] || '';
+  closeMenu();
+  window.scrollTo({ top: 0 });
+  // 切り替えた時に新しい情報を反映する (YouTube と同じ考え方)
+  if (view.startsWith('feed:')) {
+    renderFeed(view.slice(5));
+    loadFeeds();
+  } else if (state.pending) applyPending();
+  else load({ apply: true });
+}
+
+function openMenu() {
+  $('#drawer').hidden = false;
+  $('#menu-open').setAttribute('aria-expanded', 'true');
+  requestAnimationFrame(() => $('#drawer').classList.add('open'));
+}
+function closeMenu() {
+  const dr = $('#drawer');
+  if (dr.hidden) return;
+  dr.classList.remove('open');
+  $('#menu-open').setAttribute('aria-expanded', 'false');
+  setTimeout(() => (dr.hidden = true), 200);
+}
+
+function renderEventMenu() {
+  const evs = state.events.events;
+  $('#event-menu').replaceChildren(
+    ...(evs.length
+      ? evs.map((e) => h('li', {},
+        h('a', { href: `./?event=${encodeURIComponent(e.id)}`, class: e.id === state.eventId ? 'current' : '' },
+          e.title, h('span', { class: 'ev-sub' }, ` ${fmtDate.format(new Date(e.start))}〜${e.active ? '' : '（終了）'}`))))
+      : [h('li', { class: 'hint' }, 'ありません')]),
+  );
+}
+
+// ---------- 全体の描画 ----------
+// 右上の「更新 19:49（3分前の情報）」
+function updatedText() {
+  if (!state.data) return;
+  const t = new Date(state.data.updatedAt);
+  const m = Math.max(0, Math.floor((Date.now() - t) / 60000));
+  $('#updated').textContent = `更新 ${fmtClock.format(t)}（${m ? `${m}分前` : 'たった今'}の情報）`;
+}
+
+// 「○分経過」「あと○分」の文字だけを書き換える (画像などは触らない)
+function updateTimes() {
+  updatedText();
+  for (const el of document.querySelectorAll('.time[data-id]')) {
+    const item = state.itemsById.get(el.dataset.id);
+    if (item) el.textContent = timeText(item) + (item.game ? ` ・ ${item.game}` : '');
+  }
+}
+
+// 組織の絞り込みに関係する一覧だけ描き直す
+function renderLists() {
+  const d = state.data;
+  const byOrg = (i) => passOrg(i.member);
+  const favOnly = (i) => !state.favOnly || state.fav.has(i.member);
+  renderOrgChips();
+  fillCards($('#live-list'), d.live.filter(byOrg), '今ライブ中の配信はありません');
+  fillCards($('#other-live-list'), d.otherLive.filter(byOrg), 'ありません');
+  fillCards($('#upcoming-list'), d.upcoming.filter(byOrg), '配信予定の枠はありません');
+  fillCards($('#other-upcoming-list'), d.otherUpcoming.filter(byOrg), 'ありません');
+  fillCards($('#archive-list'), (d.archives || []).filter(byOrg).filter(favOnly), 'アーカイブはありません');
+  fillCards($('#clip-list'), (d.clips || []).filter(favOnly), 'クリップはありません');
+  memberRows();
+}
+
 function render() {
   const d = state.data;
   if (!d) return;
-  if (d.siteTitle) {
-    $('#site-title').textContent = d.siteTitle;
-    document.title = d.siteTitle;
-  }
-  $('#period').textContent = `${fmtDate.format(new Date(d.eventStart))} 〜 ${fmtDate.format(new Date(new Date(d.eventEnd) - 1))}`;
+  const ev = d.event || { title: d.siteTitle };
+  $('#site-title').textContent = ev.title || 'VCR 配信一覧';
+  document.title = `${ev.title || ''} 配信一覧`.trim();
+  $('#period').textContent = `${ev.subtitle ? ev.subtitle + ' ・ ' : ''}${fmtDate.format(new Date(d.eventStart))} 〜 ${fmtDate.format(new Date(new Date(d.eventEnd) - 1))}`;
   updatedText();
   $('#s-live').textContent = d.live.length;
   $('#s-upcoming').textContent = d.upcoming.length;
@@ -314,14 +483,13 @@ function render() {
   $('#c-other-live').textContent = d.otherLive.length;
   $('#c-other-upcoming').textContent = d.otherUpcoming.length;
 
-  fillCards($('#live-list'), d.live, '今ライブ中の VCR STORY 配信はありません');
-  fillCards($('#other-live-list'), d.otherLive, 'ありません');
-  fillCards($('#upcoming-list'), d.upcoming, '配信予定の枠はありません');
-  fillCards($('#other-upcoming-list'), d.otherUpcoming, 'ありません');
-
-  state.itemsById = new Map([...d.live, ...d.otherLive, ...d.upcoming, ...d.otherUpcoming].map((i) => [i.id, i]));
+  state.orgOf = new Map(d.members.map((m) => [m.name, { org: m.org || '', orgInferred: !!m.orgInferred }]));
+  state.itemsById = new Map(
+    [...d.live, ...d.otherLive, ...d.upcoming, ...d.otherUpcoming, ...(d.archives || []), ...(d.clips || [])].map((i) => [i.id, i]),
+  );
   fillGroupFilter();
-  memberRows();
+  renderLists();
+  renderFav();
   renderNotify();
   updateMultiBar();
 
@@ -329,14 +497,13 @@ function render() {
     $('#source').replaceChildren('参加者データ: ', h('a', { href: d.source.url, target: '_blank', rel: 'noopener' }, d.source.name),
       `（${fmtTime.format(new Date(d.source.syncedAt))} 同期）`);
   }
-
   const errs = d.errors || [];
   $('#errors').hidden = !errs.length;
   $('#error-list').replaceChildren(...errs.map((e) => h('li', {}, e)));
 }
 
-// データの取得 (YouTube と同じ考え方)
-// - 画面を新しくするのは: 初回 / ページ内のタブ切り替え / ブラウザのタブに戻った時 / ↻ ボタン / お知らせボタン
+// ---------- 読み込み ----------
+// - 画面を新しくするのは: 初回 / 画面の切り替え / ブラウザのタブに戻った時 / ↻ / 引っ張って更新 / お知らせボタン
 // - それ以外 (1分ごとの裏の確認) は画面を変えず、通知と「新しい情報があります」の表示だけ
 // - データが変わっていなければ、どの場合も作り直さない
 let loading = null;
@@ -345,7 +512,7 @@ async function load({ apply = false, manual = false } = {}) {
   loading = (async () => {
     let d;
     try {
-      d = await loadData();
+      d = await loadData(state.eventId);
     } catch (e) {
       console.error(e);
       if (!state.data) $('#updated').textContent = 'データを読み込めませんでした';
@@ -384,15 +551,14 @@ function applyPending() {
   render();
 }
 
+function refreshNow() {
+  if (state.view.startsWith('feed:')) return loadFeeds().then(() => showToast('新着動画を読み込み直しました'));
+  return state.pending ? applyPending() : load({ apply: true, manual: true });
+}
+
 // ---------- 初期化 ----------
-for (const btn of document.querySelectorAll('.tabs button')) {
-  btn.addEventListener('click', () => {
-    for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-selected', b === btn ? 'true' : 'false');
-    for (const p of document.querySelectorAll('.panel')) p.hidden = p.id !== `tab-${btn.dataset.tab}`;
-    // タブを切り替えた時に新しい情報を反映する
-    if (state.pending) applyPending();
-    else load({ apply: true });
-  });
+for (const btn of document.querySelectorAll('[data-view]')) {
+  btn.addEventListener('click', () => setView(btn.dataset.view));
 }
 for (const btn of document.querySelectorAll('#sort button')) {
   btn.addEventListener('click', () => {
@@ -401,16 +567,27 @@ for (const btn of document.querySelectorAll('#sort button')) {
     memberRows();
   });
 }
+for (const cb of document.querySelectorAll('.fav-only')) {
+  cb.addEventListener('change', (e) => {
+    state.favOnly = e.target.checked;
+    for (const c of document.querySelectorAll('.fav-only')) c.checked = state.favOnly;
+    renderLists();
+  });
+}
 
-$('#reload').addEventListener('click', () => (state.pending ? applyPending() : load({ apply: true, manual: true })));
+$('#menu-open').addEventListener('click', openMenu);
+$('#menu-close').addEventListener('click', closeMenu);
+$('#drawer-backdrop').addEventListener('click', closeMenu);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
+$('#reload').addEventListener('click', refreshNow);
 $('#update-banner').addEventListener('click', applyPending);
 $('#member-search').addEventListener('input', memberRows);
 $('#group-filter').addEventListener('change', memberRows);
 $('#watch-top').addEventListener('click', () => {
-  const names = [...new Set((state.data?.live || []).slice().sort((a, b) => (b.viewers ?? 0) - (a.viewers ?? 0)).map((i) => i.member))]
-    .slice(0, maxMulti());
+  const names = [...new Set((state.data?.live || []).filter((i) => passOrg(i.member))
+    .slice().sort((a, b) => (b.viewers ?? 0) - (a.viewers ?? 0)).map((i) => i.member))].slice(0, maxMulti());
   if (!names.length) return showToast('今ライブ中の配信がありません');
-  location.href = multiUrl(names);
+  location.href = multiUrl(names, state.eventId);
 });
 $('#multi-clear').addEventListener('click', () => {
   state.multi.clear();
@@ -447,12 +624,21 @@ $('#copy-json').addEventListener('click', async () => {
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 updateNotifyStatus();
-load();
-setInterval(load, REFRESH_MS);
+
+(async () => {
+  state.events = await loadEvents();
+  state.eventId = eventIdFrom(state.events);
+  renderEventMenu();
+  await load();
+  loadFeeds();
+})();
+
+setInterval(() => load(), REFRESH_MS);
 // ブラウザのタブ・アプリに戻ってきた時に新しい情報を反映する
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
-  if (state.pending) applyPending();
+  if (state.view.startsWith('feed:')) loadFeeds();
+  else if (state.pending) applyPending();
   else load({ apply: true });
 });
 // 経過時間の文字だけを1分ごとに更新
@@ -461,7 +647,7 @@ setInterval(updateTimes, 60 * 1000);
 // ---------- 引っ張って更新 (スマホ) ----------
 // 画面の一番上で下に引っ張って離すと、↻ ボタンと同じ更新をする
 (() => {
-  const THRESHOLD = 70; // これ以上引っ張ったら更新
+  const THRESHOLD = 70;
   const ind = h('div', { class: 'ptr', 'aria-hidden': 'true' }, '↓ 引っ張って更新');
   document.body.append(ind);
   let startY = null;
@@ -482,7 +668,7 @@ setInterval(updateTimes, 60 * 1000);
   };
 
   window.addEventListener('touchstart', (e) => {
-    if (busy || window.scrollY > 0 || e.touches.length !== 1) return;
+    if (busy || !$('#drawer').hidden || window.scrollY > 0 || e.touches.length !== 1) return;
     startY = e.touches[0].clientY;
     dist = 0;
     ind.classList.add('dragging');
@@ -492,7 +678,7 @@ setInterval(updateTimes, 60 * 1000);
     if (startY == null) return;
     const dy = e.touches[0].clientY - startY;
     if (dy <= 0 || window.scrollY > 0) { setPull(0); return; }
-    setPull(dy * 0.5); // 指の動きの半分だけ動かして重さを出す
+    setPull(dy * 0.5);
   }, { passive: true });
 
   window.addEventListener('touchend', async () => {
@@ -504,7 +690,7 @@ setInterval(updateTimes, 60 * 1000);
     ind.textContent = '更新中…';
     ind.classList.add('loading');
     try {
-      await (state.pending ? applyPending() : load({ apply: true, manual: true }));
+      await refreshNow();
     } finally {
       ind.classList.remove('loading');
       busy = false;

@@ -2,7 +2,7 @@
 // index.html と multi.html で共通に使う物
 
 const LS = {
-  fav: 'vcr.notifyMembers', // ☆ (通知する配信者)
+  fav: 'vcr.notifyMembers', // ☆ (通知・優先表示する配信者)
   other: 'vcr.notifyOther',
   all: 'vcr.notifyAll',
   multi: 'vcr.multi', // まとめて見る配信者
@@ -39,10 +39,29 @@ function h(tag, attrs = {}, ...children) {
   return el;
 }
 
-async function loadData() {
-  const r = await fetch(`data.json?t=${Date.now()}`, { cache: 'no-store' });
-  if (!r.ok) throw new Error(`data.json ${r.status}`);
+const noCache = (url) => fetch(`${url}?t=${Date.now()}`, { cache: 'no-store' }).then((r) => {
+  if (!r.ok) throw new Error(`${url} ${r.status}`);
   return r.json();
+});
+
+// イベントの一覧 (events.json)。古い公開データしか無い時は data.json だけで動かす
+async function loadEvents() {
+  try {
+    return await noCache('events.json');
+  } catch {
+    return { defaultEvent: '', events: [] };
+  }
+}
+
+// URL の ?event=〜 (無ければ既定のイベント)
+function eventIdFrom(evs) {
+  const q = new URLSearchParams(location.search).get('event') || '';
+  if (q && evs.events.some((e) => e.id === q)) return q;
+  return evs.defaultEvent || '';
+}
+
+function loadData(eventId) {
+  return noCache(eventId ? `data/${encodeURIComponent(eventId)}.json` : 'data.json');
 }
 
 // 配信者ごとの今の配信 (判定済みを優先)
@@ -56,8 +75,9 @@ function maxMulti() {
   return window.matchMedia('(min-width: 900px)').matches ? 9 : 4;
 }
 
-function multiUrl(names) {
-  return `multi.html?m=${names.map(encodeURIComponent).join(',')}`;
+function multiUrl(names, eventId) {
+  const ev = eventId ? `event=${encodeURIComponent(eventId)}&` : '';
+  return `multi.html?${ev}m=${names.map(encodeURIComponent).join(',')}`;
 }
 
 const fmtTime = new Intl.DateTimeFormat('ja-JP', {

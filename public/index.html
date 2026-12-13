@@ -5,17 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#111318">
   <!-- セキュリティ: 読み込んでいい物を、このサイト自身と YouTube / Twitch の画像だけに限定 -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://i.ytimg.com https://yt3.ggpht.com https://yt3.googleusercontent.com https://static-cdn.jtvnw.net; connect-src 'self'; frame-src 'none'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://i.ytimg.com https://yt3.ggpht.com https://yt3.googleusercontent.com https://static-cdn.jtvnw.net https://*.jtvnw.net https://clips-media-assets2.twitch.tv; connect-src 'self'; frame-src 'none'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
   <!-- 外部サイトには、どのページから来たかを送らず、ドメインだけ送る -->
   <meta name="referrer" content="strict-origin-when-cross-origin">
-  <title>VCR STORY 配信一覧</title>
+  <title>VCR 配信一覧</title>
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="style.css?v=20261213c">
+  <link rel="stylesheet" href="style.css?v=20261213d">
 </head>
 <body>
   <header class="top">
-    <div>
-      <h1 id="site-title">VCR STORY 配信一覧</h1>
+    <button id="menu-open" type="button" class="menu-btn" aria-label="メニューを開く" aria-controls="drawer" aria-expanded="false">☰</button>
+    <div class="top-title">
+      <h1 id="site-title">VCR 配信一覧</h1>
       <div class="period" id="period"></div>
     </div>
     <div class="meta">
@@ -33,26 +34,41 @@
   </div>
 
   <nav class="tabs" role="tablist">
-    <button role="tab" data-tab="live" aria-selected="true">配信中</button>
-    <button role="tab" data-tab="upcoming">予定</button>
-    <button role="tab" data-tab="members">参加者</button>
-    <button role="tab" data-tab="notify">通知 <span class="count" id="c-fav">0</span></button>
+    <button role="tab" data-view="live" aria-selected="true">配信中</button>
+    <button role="tab" data-view="fav" aria-selected="false">☆ <span class="count" id="c-fav">0</span></button>
+    <button role="tab" data-view="upcoming" aria-selected="false">予定</button>
+    <button role="tab" data-view="members" aria-selected="false">参加者</button>
   </nav>
 
   <main>
+    <h2 class="view-title" id="view-title" hidden></h2>
+
     <!-- 配信中 -->
-    <section id="tab-live" class="panel">
+    <section id="view-live" class="panel">
+      <div class="org-chips" data-org-chips></div>
       <div class="panel-tools">
         <button type="button" class="btn small" id="watch-top">配信中の上位をまとめて見る</button>
       </div>
       <div id="live-list" class="cards"></div>
       <h2 class="sub-h">キーワード無しの配信 <span class="count" id="c-other-live">0</span></h2>
-      <p class="hint">参加者の配信のうち、タイトルやカテゴリから VCR STORY と判定できなかったものです（見落とし対策）。</p>
+      <p class="hint">参加者の配信のうち、タイトルやカテゴリから判定できなかったものです（見落とし対策）。</p>
       <div id="other-live-list" class="cards"></div>
     </section>
 
+    <!-- ☆ (通知に設定した人を優先表示) -->
+    <section id="view-fav" class="panel" hidden>
+      <p class="hint" id="fav-empty">参加者や配信カードの ☆ を押すと、ここにまとめて表示されます（配信開始の通知の対象にもなります）。</p>
+      <h2 class="sub-h">配信中 <span class="count" id="c-fav-live">0</span></h2>
+      <div id="fav-live" class="cards"></div>
+      <h2 class="sub-h">配信予定 <span class="count" id="c-fav-upcoming">0</span></h2>
+      <div id="fav-upcoming" class="cards"></div>
+      <h2 class="sub-h">オフライン <span class="count" id="c-fav-off">0</span></h2>
+      <ul id="fav-off" class="members"></ul>
+    </section>
+
     <!-- 予定 -->
-    <section id="tab-upcoming" class="panel" hidden>
+    <section id="view-upcoming" class="panel" hidden>
+      <div class="org-chips" data-org-chips></div>
       <p class="hint">配信予定を出せるのは YouTube の予約枠だけです。</p>
       <div id="upcoming-list" class="cards"></div>
       <h2 class="sub-h">キーワード無しの予定 <span class="count" id="c-other-upcoming">0</span></h2>
@@ -60,10 +76,11 @@
     </section>
 
     <!-- 参加者 -->
-    <section id="tab-members" class="panel" hidden>
+    <section id="view-members" class="panel" hidden>
+      <div class="org-chips" data-org-chips></div>
       <div class="member-tools">
         <input type="search" id="member-search" placeholder="名前・所属で検索">
-        <select id="group-filter" aria-label="所属で絞り込み"></select>
+        <select id="group-filter" aria-label="所属（事務所）で絞り込み"></select>
       </div>
       <div class="seg" id="sort" role="radiogroup" aria-label="並び替え">
         <button type="button" data-sort="live" aria-pressed="true">配信中</button>
@@ -71,12 +88,33 @@
         <button type="button" data-sort="name" aria-pressed="false">名前</button>
         <button type="button" data-sort="group" aria-pressed="false">所属</button>
       </div>
-      <p class="hint">☆ = 配信開始を通知 ／ ＋ = まとめて見るに追加</p>
+      <p class="hint">☆ = 優先表示・通知 ／ ＋ = まとめて見るに追加 ／ 組織の「?」は配信タイトルからの推測</p>
       <ul id="member-list" class="members"></ul>
     </section>
 
-    <!-- 通知 -->
-    <section id="tab-notify" class="panel" hidden>
+    <!-- アーカイブ -->
+    <section id="view-archive" class="panel" hidden>
+      <div class="org-chips" data-org-chips></div>
+      <label class="row-check"><input type="checkbox" class="fav-only"> ☆ の人だけ</label>
+      <p class="hint">終わった配信（YouTube のアーカイブ・Twitch の VOD）。直近数日分です。</p>
+      <div id="archive-list" class="cards"></div>
+    </section>
+
+    <!-- 切り抜き (Twitch クリップ) -->
+    <section id="view-clips" class="panel" hidden>
+      <label class="row-check"><input type="checkbox" class="fav-only"> ☆ の人だけ</label>
+      <p class="hint">参加者の Twitch クリップ（直近48時間・再生数順。約1時間ごとに更新）。</p>
+      <div id="clip-list" class="cards"></div>
+    </section>
+
+    <!-- 新着動画 (config/feeds.json のセクションごとに同じ枠を使う) -->
+    <section id="view-feed" class="panel" hidden>
+      <p class="hint" id="feed-desc"></p>
+      <div id="feed-list" class="cards"></div>
+    </section>
+
+    <!-- 通知設定 -->
+    <section id="view-notify" class="panel" hidden>
       <div class="box">
         <h2>☆ を付けた配信者 <span class="count" id="c-fav2">0</span></h2>
         <div id="fav-chips" class="chips"></div>
@@ -111,6 +149,34 @@
     <p>非公式のファンサイトです。配信の情報・画像は YouTube / Twitch から取得しています。</p>
   </footer>
 
+  <!-- ハンバーガーメニュー -->
+  <div id="drawer" class="drawer" hidden>
+    <div class="drawer-backdrop" id="drawer-backdrop"></div>
+    <nav class="drawer-panel" aria-label="メニュー">
+      <div class="drawer-head">
+        <b>メニュー</b>
+        <button type="button" id="menu-close" class="menu-btn" aria-label="メニューを閉じる">✕</button>
+      </div>
+      <h3>イベント</h3>
+      <ul id="event-menu" class="menu-list"></ul>
+      <h3>このイベント</h3>
+      <ul class="menu-list">
+        <li><button type="button" data-view="live">配信中</button></li>
+        <li><button type="button" data-view="fav">☆ 優先表示</button></li>
+        <li><button type="button" data-view="upcoming">配信予定</button></li>
+        <li><button type="button" data-view="members">参加者</button></li>
+        <li><button type="button" data-view="archive">アーカイブ</button></li>
+        <li><button type="button" data-view="clips">切り抜き（Twitch クリップ）</button></li>
+      </ul>
+      <h3>新着動画</h3>
+      <ul id="feed-menu" class="menu-list"></ul>
+      <h3>設定</h3>
+      <ul class="menu-list">
+        <li><button type="button" data-view="notify">通知設定</button></li>
+      </ul>
+    </nav>
+  </div>
+
   <div id="multi-bar" class="multi-bar" hidden>
     <span id="multi-count"></span>
     <a id="multi-go" class="btn" href="multi.html">まとめて見る</a>
@@ -118,7 +184,7 @@
   </div>
 
   <div id="toast" class="toast" hidden></div>
-  <script src="common.js?v=20261213c"></script>
-  <script src="app.js?v=20261213c"></script>
+  <script src="common.js?v=20261213d"></script>
+  <script src="app.js?v=20261213d"></script>
 </body>
 </html>

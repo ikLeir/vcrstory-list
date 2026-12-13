@@ -1,18 +1,12 @@
 {
-  "siteTitle": "VCR STORY 配信一覧",
-  "siteUrl": "",
-  "eventStart": "2026-12-13T16:00:00+09:00",
-  "eventEnd": "2027-01-01T00:00:00+09:00",
-  "keywords": ["VCR", "ブイシーアール"],
-  "eventKeywords": ["GTA", "スト鯖", "ストーリー鯖"],
-  "twitchGames": ["Grand Theft Auto V"],
+  "siteTitle": "VCR 配信一覧",
+  "siteUrl": "https://ikleir.github.io/vcrstory-list/",
+  "defaultEvent": "vcr-story-2026-12",
+  "feedsFile": "config/feeds.json",
   "upcomingWithinHours": 168,
   "upcomingGraceHours": 3,
   "rssVideosPerChannel": 5,
   "playlistFallbackMax": 20,
   "notifyMaxPerRun": 8,
-  "directoryUrl": "https://vcrstory-directory.vcrstory-directory.workers.dev/data.js",
-  "directoryPage": "https://vcrstory-directory.vcrstory-directory.workers.dev/",
-  "directorySyncMinutes": 10,
-  "directoryMaxRows": 400
+  "clipsRefreshMinutes": 60
 }

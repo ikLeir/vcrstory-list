@@ -1,0 +1,21 @@
+{
+  "_説明": "メニューの「新着動画」系のタブ。1セクション = 1タブ。channels に YouTube のチャンネルID・@ハンドル・URL を書く。keywords を書くと、タイトルにその言葉がある動画だけ出す（空なら全部）。RSS を使うので API の無料枠はほぼ使わない",
+  "sections": [
+    {
+      "id": "official",
+      "title": "公式・関連動画",
+      "description": "VCR Official・VAULTROOM の新着動画",
+      "channels": ["UCcQCoRBY56xsQkEaJFuWxmA", "UCv3fnRNIh-VsBQ4hNcWQqDA"],
+      "keywords": [],
+      "maxItems": 30
+    },
+    {
+      "id": "yt-clips",
+      "title": "切り抜き（YouTube）",
+      "description": "登録した切り抜きチャンネルの、タイトルに VCR が入った動画",
+      "channels": [],
+      "keywords": ["VCR"],
+      "maxItems": 40
+    }
+  ]
+}

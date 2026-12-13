@@ -49,10 +49,12 @@ function layout() {
   grid.style.setProperty('--cols', cols);
 }
 
+let eventId = '';
+
 async function update() {
   let d;
   try {
-    d = await loadData();
+    d = await loadData(eventId);
   } catch {
     return;
   }
@@ -77,6 +79,10 @@ if (!names.length) {
   $('#multi-title').textContent = `まとめて見る（${names.length}人）`;
   layout();
   window.addEventListener('resize', layout);
-  update();
-  setInterval(update, 2 * 60 * 1000);
+  (async () => {
+    eventId = eventIdFrom(await loadEvents());
+    if (eventId) $('.back').href = `./?event=${encodeURIComponent(eventId)}`;
+    update();
+    setInterval(update, 2 * 60 * 1000);
+  })();
 }

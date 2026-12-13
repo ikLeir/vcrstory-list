@@ -217,6 +217,51 @@ textarea {
   box-shadow: 0 4px 16px rgba(0,0,0,.4); z-index: 20; cursor: pointer;
 }
 
+/* ハンバーガーメニュー */
+.top-title { flex: 1; min-width: 0; }
+.menu-btn {
+  flex: none; width: 36px; height: 36px; border-radius: 8px; cursor: pointer;
+  background: var(--card); color: var(--text); border: 1px solid var(--line); font-size: 18px; line-height: 1;
+}
+.drawer { position: fixed; inset: 0; z-index: 40; }
+.drawer-backdrop { position: absolute; inset: 0; background: rgba(0,0,0,.55); opacity: 0; transition: opacity .2s; }
+.drawer-panel {
+  position: absolute; top: 0; bottom: 0; left: 0; width: min(300px, 85vw); overflow-y: auto;
+  background: var(--card); border-right: 1px solid var(--line);
+  padding: calc(10px + env(safe-area-inset-top)) 12px calc(16px + env(safe-area-inset-bottom));
+  transform: translateX(-100%); transition: transform .2s ease;
+}
+.drawer.open .drawer-backdrop { opacity: 1; }
+.drawer.open .drawer-panel { transform: none; }
+.drawer-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.drawer-panel h3 { font-size: 12px; color: var(--sub); margin: 16px 0 4px; font-weight: 700; }
+.menu-list { list-style: none; margin: 0; padding: 0; }
+.menu-list button, .menu-list a {
+  display: block; width: 100%; text-align: left; padding: 10px 8px; border-radius: 8px;
+  background: none; border: none; color: var(--text); font-size: 15px; text-decoration: none; cursor: pointer;
+}
+.menu-list button:active, .menu-list a:active { background: var(--card2); }
+.menu-list a.current { background: var(--card2); color: var(--accent); font-weight: 700; }
+.menu-list .hint { padding: 6px 8px; }
+.ev-sub { color: var(--sub); font-size: 12px; font-weight: 400; }
+.view-title { font-size: 17px; margin: 2px 0 10px; }
+
+/* 組織 */
+.org-chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 8px; margin-bottom: 4px; }
+.org-chips .chip { flex: none; border-color: var(--line); color: var(--sub); }
+.chip.on { border-color: var(--accent); color: var(--text); background: rgba(245, 180, 0, .15); }
+.org-tag {
+  display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 4px;
+  background: #2d4a7a; color: #fff; font-size: 11px; font-weight: 700;
+}
+.org-tag.guess { background: transparent; color: #8fb3f0; border: 1px dashed #4a6fa8; }
+.m-sub .org-tag { margin-left: 0; }
+
+/* アーカイブ・クリップ・動画のバッジ */
+.badge.archive { background: #555c6b; }
+.badge.clip { background: var(--tw); }
+.badge.video { background: #555c6b; }
+
 /* マルチビュー */
 .multi-page { background: #000; padding-bottom: env(safe-area-inset-bottom); }
 .multi-top {

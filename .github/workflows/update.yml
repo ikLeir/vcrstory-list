@@ -39,7 +39,7 @@ jobs:
           restore-keys: state-
 
       - name: 配信情報を取得・通知
-        run: node scripts/fetch.mjs public/data.json
+        run: node scripts/fetch.mjs public
         env:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
           TWITCH_CLIENT_ID: ${{ secrets.TWITCH_CLIENT_ID }}
