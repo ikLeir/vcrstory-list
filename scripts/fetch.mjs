@@ -209,11 +209,11 @@ async function processEvent(ev) {
   const cacheFile = `${CACHE}/data/${ev.id}.json`;
   const prevData = await readJson(cacheFile, null);
   const start = new Date(ev.start);
-  const end = new Date(ev.end);
+  const end = ev.end ? new Date(ev.end) : null; // 終了日が空 = 未定 (ずっと開催中として扱う)
   const buffer = (ev.activeBufferHours ?? 24) * HOUR;
-  const active = now >= start - buffer && now <= end.getTime() + buffer;
-  const inEvent = now >= start && now < end;
-  const eventInfo = { id: ev.id, title: ev.title, subtitle: ev.subtitle || '', start: ev.start, end: ev.end, active };
+  const active = now >= start - buffer && (!end || now <= end.getTime() + buffer);
+  const inEvent = now >= start && (!end || now < end);
+  const eventInfo = { id: ev.id, title: ev.title, subtitle: ev.subtitle || '', start: ev.start, end: ev.end || null, active };
 
   // 開催期間外は、最後に取得した内容をそのまま使う (使用量の節約)
   if (!active && prevData) return { data: { ...prevData, event: eventInfo }, liveAll: [] };
@@ -311,7 +311,7 @@ async function processEvent(ev) {
     siteTitle: settings.siteTitle,
     event: eventInfo,
     eventStart: ev.start,
-    eventEnd: ev.end,
+    eventEnd: ev.end || null,
     inEvent,
     source: directory.syncedAt ? { name: ev.directory?.name || '参加者一覧', url: ev.directory?.page || '', syncedAt: directory.syncedAt } : null,
     orgs: orgDefs.map((o) => ({ id: o.id, name: o.name })),

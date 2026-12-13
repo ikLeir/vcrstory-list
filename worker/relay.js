@@ -96,7 +96,7 @@ async function getLatest(env, eventId) {
   const keywords = (m.keywords || []).map((k) => [norm(k), k]);
   const eventKeywords = (m.eventKeywords || []).map((k) => [norm(k), k]);
   const games = (m.twitchGames || []).map(norm);
-  const inEvent = Date.now() >= new Date(d.eventStart) && Date.now() < new Date(d.eventEnd);
+  const inEvent = Date.now() >= new Date(d.eventStart) && (!d.eventEnd || Date.now() < new Date(d.eventEnd));
   const judge = (title, game) => {
     const t = norm(title);
     const kw = keywords.find(([k]) => t.includes(k));
@@ -164,7 +164,17 @@ async function getLatest(env, eventId) {
     // 結果に無い (削除・非公開になった) 動画は終わった扱い
     for (const id of ids) if (!youtube[id]) youtube[id] = { status: 'none' };
   }
-  return { at: new Date().toISOString(), event: eventId, twitch, youtube };
+  // 中継役の困りごと (GitHub のトークン切れなど) をサイトに知らせる
+  const warnings = [];
+  const gh = await env.KV.get('ghStatus', 'json');
+  if (gh && !gh.ok) {
+    warnings.push(
+      gh.status === 401 || gh.status === 403
+        ? '中継役: GitHub のトークンが期限切れか無効です。トークンを作り直して Cloudflare の GH_TOKEN を貼り替えてください（それまでは30分ごとの予備の取得で動きます）'
+        : `中継役: GitHub の取得を起動できませんでした（${gh.status}）`
+    );
+  }
+  return { at: new Date().toISOString(), event: eventId, twitch, youtube, warnings };
 }
 
 async function twitchHeaders(env) {
@@ -187,7 +197,7 @@ async function twitchHeaders(env) {
 async function runScheduled(env) {
   // 1. GitHub の取得 (Actions) を起動する
   if (env.GH_TOKEN && env.GH_REPO) {
-    await fetch(`https://api.github.com/repos/${env.GH_REPO}/actions/workflows/update.yml/dispatches`, {
+    const status = await fetch(`https://api.github.com/repos/${env.GH_REPO}/actions/workflows/update.yml/dispatches`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${env.GH_TOKEN}`,
@@ -196,7 +206,13 @@ async function runScheduled(env) {
         'X-GitHub-Api-Version': '2022-11-28',
       },
       body: JSON.stringify({ ref: 'main' }),
-    }).catch(() => {});
+    }).then((r) => r.status).catch(() => 0);
+    // 成功/失敗が変わった時だけ記録 (KV の書き込みを節約)。トークン切れはサイトのエラー欄に出る
+    const ok = status === 204;
+    const prev = await env.KV.get('ghStatus', 'json');
+    if (!prev || prev.ok !== ok || prev.status !== status) {
+      await env.KV.put('ghStatus', JSON.stringify({ ok, status, at: Date.now() }));
+    }
   }
 
   // 2. 新しく始まった配信を、ロック画面の通知で送る

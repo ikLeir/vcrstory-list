@@ -493,6 +493,7 @@ function mergeLatest(d, latest) {
     otherLive: live.filter((i) => !i.matched).sort(byStart),
     upcoming: up.filter((i) => i.matched).sort(bySched),
     otherUpcoming: up.filter((i) => !i.matched).sort(bySched),
+    errors: [...(d.errors || []).filter((e) => !String(e).startsWith('中継役:')), ...(latest.warnings || [])],
   };
 }
 
@@ -626,7 +627,8 @@ function render() {
   const ev = d.event || { title: d.siteTitle };
   $('#site-title').textContent = ev.title || 'VCR 配信一覧';
   document.title = `${ev.title || ''} 配信一覧`.trim();
-  $('#period').textContent = `${ev.subtitle ? ev.subtitle + ' ・ ' : ''}${fmtDate.format(new Date(d.eventStart))} 〜 ${fmtDate.format(new Date(new Date(d.eventEnd) - 1))}`;
+  const endText = d.eventEnd ? fmtDate.format(new Date(new Date(d.eventEnd) - 1)) : '（終了日未定）';
+  $('#period').textContent = `${ev.subtitle ? ev.subtitle + ' ・ ' : ''}${fmtDate.format(new Date(d.eventStart))} 〜 ${endText}`;
   updatedText();
   $('#s-live').textContent = d.live.length;
   $('#s-upcoming').textContent = d.upcoming.length;
