@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111318">
+  <title>VCR STORY 配信一覧</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div>
+      <h1 id="site-title">VCR STORY 配信一覧</h1>
+      <div class="period" id="period"></div>
+    </div>
+    <div class="meta">
+      <span id="updated">読み込み中…</span>
+      <button id="reload" type="button" aria-label="再読み込み">↻</button>
+    </div>
+  </header>
+
+  <div class="stats">
+    <div class="stat live"><b id="s-live">-</b><span>配信中</span></div>
+    <div class="stat"><b id="s-upcoming">-</b><span>配信予定</span></div>
+    <div class="stat"><b id="s-members">-</b><span>参加者</span></div>
+  </div>
+
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-tab="live" aria-selected="true">配信中</button>
+    <button role="tab" data-tab="upcoming">予定</button>
+    <button role="tab" data-tab="members">参加者</button>
+    <button role="tab" data-tab="notify">通知 <span class="count" id="c-fav">0</span></button>
+  </nav>
+
+  <main>
+    <!-- 配信中 -->
+    <section id="tab-live" class="panel">
+      <div class="panel-tools">
+        <button type="button" class="btn small" id="watch-top">配信中の上位をまとめて見る</button>
+      </div>
+      <div id="live-list" class="cards"></div>
+      <h2 class="sub-h">キーワード無しの配信 <span class="count" id="c-other-live">0</span></h2>
+      <p class="hint">参加者の配信のうち、タイトルやカテゴリから VCR STORY と判定できなかったものです（見落とし対策）。</p>
+      <div id="other-live-list" class="cards"></div>
+    </section>
+
+    <!-- 予定 -->
+    <section id="tab-upcoming" class="panel" hidden>
+      <p class="hint">配信予定を出せるのは YouTube の予約枠だけです。</p>
+      <div id="upcoming-list" class="cards"></div>
+      <h2 class="sub-h">キーワード無しの予定 <span class="count" id="c-other-upcoming">0</span></h2>
+      <div id="other-upcoming-list" class="cards"></div>
+    </section>
+
+    <!-- 参加者 -->
+    <section id="tab-members" class="panel" hidden>
+      <div class="member-tools">
+        <input type="search" id="member-search" placeholder="名前・所属で検索">
+        <select id="group-filter" aria-label="所属で絞り込み"></select>
+      </div>
+      <div class="seg" id="sort" role="radiogroup" aria-label="並び替え">
+        <button type="button" data-sort="live" aria-pressed="true">配信中</button>
+        <button type="button" data-sort="viewers" aria-pressed="false">視聴者数</button>
+        <button type="button" data-sort="name" aria-pressed="false">名前</button>
+        <button type="button" data-sort="group" aria-pressed="false">所属</button>
+      </div>
+      <p class="hint">☆ = 配信開始を通知 ／ ＋ = まとめて見るに追加</p>
+      <ul id="member-list" class="members"></ul>
+    </section>
+
+    <!-- 通知 -->
+    <section id="tab-notify" class="panel" hidden>
+      <div class="box">
+        <h2>☆ を付けた配信者 <span class="count" id="c-fav2">0</span></h2>
+        <div id="fav-chips" class="chips"></div>
+        <p class="hint">参加者タブや配信カードの ☆ で追加・解除できます。</p>
+      </div>
+
+      <div class="box">
+        <h2>このページで通知（開いている間）</h2>
+        <p id="notify-status" class="hint"></p>
+        <button id="notify-perm" type="button" class="btn">通知を許可する</button>
+        <label class="row-check"><input type="checkbox" id="notify-other"> キーワード無しの配信も通知する</label>
+        <p class="hint">ページを開いている間（バックグラウンドのタブを含む）だけ届きます。iPhone はホーム画面に追加してから開いてください。</p>
+      </div>
+
+      <div class="box">
+        <h2>Discord・ntfy に通知（閉じていても届く）</h2>
+        <p class="hint">GitHub の <code>config/notify.json</code> を下の内容に書きかえると、☆ の配信者の配信開始が Discord / ntfy アプリに届きます（約10分ごとに確認）。</p>
+        <label class="row-check"><input type="checkbox" id="notify-all"> ☆ に関係なく全員を通知する（数が多いので注意）</label>
+        <textarea id="notify-json" rows="6" readonly></textarea>
+        <button id="copy-json" type="button" class="btn">内容をコピー</button>
+      </div>
+    </section>
+
+    <details id="errors" class="errors" hidden>
+      <summary>取得時のエラー</summary>
+      <ul id="error-list"></ul>
+    </details>
+  </main>
+
+  <footer class="foot">
+    <p id="source"></p>
+    <p>非公式のファンサイトです。配信の情報・画像は YouTube / Twitch から取得しています。</p>
+  </footer>
+
+  <div id="multi-bar" class="multi-bar" hidden>
+    <span id="multi-count"></span>
+    <a id="multi-go" class="btn" href="multi.html">まとめて見る</a>
+    <button id="multi-clear" type="button" class="btn small">解除</button>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+  <script src="common.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,64 @@
+name: 配信情報を更新して公開
+
+on:
+  schedule:
+    - cron: '*/10 * * * *' # 10分ごと (GitHub の混雑で数分遅れることがあります)
+  workflow_dispatch: # 手動実行ボタン
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # チャンネルIDの変換結果・参加者一覧の同期結果・前回のライブ状況を引き継ぐ
+      - name: 前回の状態を読み込み
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache
+          key: state-${{ github.run_id }}
+          restore-keys: state-
+
+      - name: 配信情報を取得・通知
+        run: node scripts/fetch.mjs public/data.json
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          TWITCH_CLIENT_ID: ${{ secrets.TWITCH_CLIENT_ID }}
+          TWITCH_CLIENT_SECRET: ${{ secrets.TWITCH_CLIENT_SECRET }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+
+      - name: 今回の状態を保存
+        if: always() && hashFiles('.cache/state.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: .cache
+          key: state-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+
+      - id: deploy
+        uses: actions/deploy-pages@v4

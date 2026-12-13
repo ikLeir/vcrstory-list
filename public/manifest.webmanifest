@@ -1,0 +1,9 @@
+{
+  "name": "VCR STORY 配信一覧",
+  "short_name": "VCR配信",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#111318",
+  "theme_color": "#111318"
+}
