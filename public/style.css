@@ -41,6 +41,19 @@ code { background: var(--card2); padding: 0 4px; border-radius: 4px; font-size: 
   border-radius: 8px; width: 34px; height: 34px; font-size: 16px; cursor: pointer;
 }
 
+/* 引っ張って更新: ブラウザ標準の「引っ張ってページ再読み込み」を止めて、こちらの更新を使う */
+html, body { overscroll-behavior-y: contain; }
+.ptr {
+  position: fixed; top: 0; left: 50%; z-index: 30;
+  transform: translate(-50%, -60px); opacity: 0;
+  padding: 6px 14px; border-radius: 16px;
+  background: var(--card2); border: 1px solid var(--line); color: var(--text);
+  font-size: 13px; font-weight: 700; pointer-events: none;
+  transition: transform .2s ease, opacity .2s ease;
+}
+.ptr.dragging { transition: none; }
+.ptr.loading { transform: translate(-50%, 12px); opacity: 1; }
+
 /* 新しい情報のお知らせ */
 .update-banner {
   display: block; width: calc(100% - 24px); max-width: 1076px; margin: 0 auto 10px;

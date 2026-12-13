@@ -80,8 +80,17 @@ function updateMultiBar() {
   $('#multi-go').href = multiUrl(names);
 }
 
+// 右上の「更新 19:49（3分前の情報）」
+function updatedText() {
+  if (!state.data) return;
+  const t = new Date(state.data.updatedAt);
+  const m = Math.max(0, Math.floor((Date.now() - t) / 60000));
+  $('#updated').textContent = `更新 ${fmtClock.format(t)}（${m ? `${m}分前` : 'たった今'}の情報）`;
+}
+
 // 「○分経過」「あと○分」の文字だけを書き換える (画像などは触らない)
 function updateTimes() {
+  updatedText();
   for (const el of document.querySelectorAll('.time[data-id]')) {
     const item = state.itemsById.get(el.dataset.id);
     if (item) el.textContent = timeText(item) + (item.game ? ` ・ ${item.game}` : '');
@@ -298,7 +307,7 @@ function render() {
     document.title = d.siteTitle;
   }
   $('#period').textContent = `${fmtDate.format(new Date(d.eventStart))} 〜 ${fmtDate.format(new Date(new Date(d.eventEnd) - 1))}`;
-  $('#updated').textContent = `更新 ${fmtClock.format(new Date(d.updatedAt))}`;
+  updatedText();
   $('#s-live').textContent = d.live.length;
   $('#s-upcoming').textContent = d.upcoming.length;
   $('#s-members').textContent = d.members.length;
@@ -356,7 +365,8 @@ async function load({ apply = false, manual = false } = {}) {
       state.pending = d;
       $('#update-banner').hidden = false;
     } else if (manual) {
-      showToast('最新の情報です');
+      updatedText();
+      showToast('すでに最新の情報です（データは約10分ごとに更新されます）');
     }
   })();
   try {
@@ -447,3 +457,58 @@ document.addEventListener('visibilitychange', () => {
 });
 // 経過時間の文字だけを1分ごとに更新
 setInterval(updateTimes, 60 * 1000);
+
+// ---------- 引っ張って更新 (スマホ) ----------
+// 画面の一番上で下に引っ張って離すと、↻ ボタンと同じ更新をする
+(() => {
+  const THRESHOLD = 70; // これ以上引っ張ったら更新
+  const ind = h('div', { class: 'ptr', 'aria-hidden': 'true' }, '↓ 引っ張って更新');
+  document.body.append(ind);
+  let startY = null;
+  let dist = 0;
+  let busy = false;
+
+  const setPull = (d) => {
+    dist = d;
+    ind.style.transform = `translate(-50%, ${Math.min(d, 110) - 50}px)`;
+    ind.style.opacity = String(Math.min(1, d / THRESHOLD));
+    ind.textContent = d >= THRESHOLD ? '↑ 離すと更新' : '↓ 引っ張って更新';
+  };
+  const reset = () => {
+    startY = null;
+    ind.classList.remove('dragging');
+    ind.style.transform = '';
+    ind.style.opacity = '';
+  };
+
+  window.addEventListener('touchstart', (e) => {
+    if (busy || window.scrollY > 0 || e.touches.length !== 1) return;
+    startY = e.touches[0].clientY;
+    dist = 0;
+    ind.classList.add('dragging');
+  }, { passive: true });
+
+  window.addEventListener('touchmove', (e) => {
+    if (startY == null) return;
+    const dy = e.touches[0].clientY - startY;
+    if (dy <= 0 || window.scrollY > 0) { setPull(0); return; }
+    setPull(dy * 0.5); // 指の動きの半分だけ動かして重さを出す
+  }, { passive: true });
+
+  window.addEventListener('touchend', async () => {
+    if (startY == null) return;
+    const go = dist >= THRESHOLD;
+    reset();
+    if (!go) return;
+    busy = true;
+    ind.textContent = '更新中…';
+    ind.classList.add('loading');
+    try {
+      await (state.pending ? applyPending() : load({ apply: true, manual: true }));
+    } finally {
+      ind.classList.remove('loading');
+      busy = false;
+    }
+  });
+  window.addEventListener('touchcancel', reset);
+})();
