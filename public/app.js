@@ -106,7 +106,8 @@ function orgName(id) {
 function orgTag(name) {
   const o = state.orgOf.get(name);
   if (!o?.org) return null;
-  return h('span', { class: `org-tag${o.orgInferred ? ' guess' : ''}`, title: o.orgInferred ? '配信タイトルからの推測' : '' },
+  const title = o.orgInferred ? '配信タイトルからの推測' : o.orgSource ? `出典: ${o.orgSource}` : '';
+  return h('span', { class: `org-tag${o.orgInferred ? ' guess' : ''}`, title },
     orgName(o.org) + (o.orgInferred ? '?' : ''));
 }
 
@@ -660,7 +661,7 @@ function render() {
   $('#c-other-live').textContent = d.otherLive.length;
   $('#c-other-upcoming').textContent = d.otherUpcoming.length;
 
-  state.orgOf = new Map(d.members.map((m) => [m.name, { org: m.org || '', orgInferred: !!m.orgInferred }]));
+  state.orgOf = new Map(d.members.map((m) => [m.name, { org: m.org || '', orgInferred: !!m.orgInferred, orgSource: m.orgSource || '' }]));
   state.itemsById = new Map(
     [...d.live, ...d.otherLive, ...d.upcoming, ...d.otherUpcoming, ...(d.archives || []), ...(d.clips || [])].map((i) => [i.id, i]),
   );
@@ -670,10 +671,21 @@ function render() {
   renderNotify();
   updateMultiBar();
 
+  const src = [];
   if (d.source) {
-    $('#source').replaceChildren('参加者データ: ', h('a', { href: d.source.url, target: '_blank', rel: 'noopener' }, d.source.name),
+    src.push('参加者データ: ', h('a', { href: d.source.url, target: '_blank', rel: 'noopener' }, d.source.name),
       `（${fmtTime.format(new Date(d.source.syncedAt))} 同期）`);
   }
+  const jobs = (d.jobSources || []).filter((s) => /^https:\/\//.test(s.url || ''));
+  if (jobs.length) {
+    if (src.length) src.push(h('br'));
+    src.push('職業: ');
+    jobs.forEach((s, i) => {
+      if (i) src.push('・');
+      src.push(h('a', { href: s.url, target: '_blank', rel: 'noopener' }, s.name), `（${fmtTime.format(new Date(s.syncedAt))} 取得）`);
+    });
+  }
+  if (src.length) $('#source').replaceChildren(...src);
   const errs = d.errors || [];
   $('#errors').hidden = !errs.length;
   $('#error-list').replaceChildren(...errs.map((e) => h('li', {}, e)));

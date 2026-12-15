@@ -18,6 +18,22 @@
     "syncMinutes": 10,
     "maxRows": 400
   },
+  "_jobSources": "職業（組織）を載せている外部サイト。上にある物ほど優先（orgs.json の members が最優先）。everyHours = 何時間ごとに取るか、hoursJST = 毎日その時刻（日本時間）を過ぎたら1回取る。規約を確認済みのサイトだけ足すこと",
+  "jobSources": [
+    {
+      "type": "pagesdev",
+      "name": "VCR STORY 参加者一覧",
+      "url": "https://vcr-story-list.pages.dev/",
+      "everyHours": 8
+    },
+    {
+      "type": "followboard",
+      "name": "FollowBoard",
+      "url": "https://followboard.jp/events/vcr-story-2026?tab=participants",
+      "page": "https://followboard.jp/events/vcr-story-2026",
+      "hoursJST": [9, 17]
+    }
+  ],
   "archiveDays": 3,
   "clipsHours": 48
 }

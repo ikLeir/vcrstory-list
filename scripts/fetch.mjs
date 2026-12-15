@@ -224,6 +224,7 @@ async function processEvent(ev) {
   // --- 参加者 (手元のリスト + Directory) ---
   const local = ev.participantsFile ? await readJson(ev.participantsFile, []) : [];
   const directory = await syncDirectory(ev, errors);
+  const jobSources = await syncJobs(ev, errors);
   const participants = [];
   {
     const byName = new Map();
@@ -321,10 +322,46 @@ async function processEvent(ev) {
     if (hit) inferred[it.member] = { org: hit[0], at: now.toISOString() };
   }
   await writeJson(`${CACHE}/orgs-${ev.id}.json`, inferred);
-  const orgOf = (name) => {
-    const m = manualOrg.get(normName(name));
+
+  // 外部サイトの職業名 → 組織ID (aliases の完全一致 → aliasContains を含む物)
+  const aliasMap = new Map();
+  for (const o of orgDefs) for (const a of o.aliases || []) aliasMap.set(norm(a), o.id);
+  const orgOfJob = (job) => {
+    const j = norm(job);
+    if (!j) return '';
+    if (aliasMap.has(j)) return aliasMap.get(j);
+    return orgDefs.find((o) => (o.aliasContains || []).some((s) => s && j.includes(norm(s))))?.id || '';
+  };
+  // 取得元ごとに、名前・YouTube・Twitch から引けるようにする (上の取得元ほど優先)
+  const jobIndex = jobSources
+    .sort((a, b) => a.order - b.order)
+    .map((s) => {
+      const byName = new Map(), byYt = new Map(), byTw = new Map();
+      for (const r of s.rows) {
+        const org = orgOfJob(r.job);
+        if (!org) continue;
+        const v = { org, source: s.name };
+        for (const n of [r.name, ...(r.aliases || [])]) if (!byName.has(normName(n))) byName.set(normName(n), v);
+        if (r.youtube) byYt.set(r.youtube, v);
+        if (r.twitch) byTw.set(r.twitch, v);
+      }
+      return { byName, byYt, byTw };
+    });
+  const jobOf = (p) => {
+    const ytId = yRes.channelIds?.[p.name] || (p.youtube ? parseYouTube(p.youtube)?.id : '');
+    for (const ix of jobIndex) {
+      const v = (ytId && ix.byYt.get(ytId)) || (p.twitch && ix.byTw.get(p.twitch)) || ix.byName.get(normName(p.name));
+      if (v) return v;
+    }
+    return null;
+  };
+
+  const orgOf = (p) => {
+    const m = manualOrg.get(normName(p.name));
     if (m) return { org: m, orgInferred: false };
-    const i = inferred[name];
+    const j = jobOf(p);
+    if (j) return { org: j.org, orgInferred: false, orgSource: j.source };
+    const i = inferred[p.name];
     return i ? { org: i.org, orgInferred: true } : { org: '', orgInferred: false };
   };
 
@@ -338,6 +375,7 @@ async function processEvent(ev) {
     eventEnd: ev.end || null,
     inEvent,
     source: directory.syncedAt ? { name: ev.directory?.name || '参加者一覧', url: ev.directory?.page || '', syncedAt: directory.syncedAt } : null,
+    jobSources: jobSources.map((s) => ({ name: s.name, url: s.page, syncedAt: s.syncedAt })),
     // keywords はページがその場の最新タイトルから組織を推測するのに使う
     orgs: orgDefs.map((o) => ({ id: o.id, name: o.name, keywords: o.keywords || [] })),
     // 中継役 (Cloudflare) がその場で判定するためのルール
@@ -355,7 +393,7 @@ async function processEvent(ev) {
         youtube,
         twitch: p.twitch ? `https://www.twitch.tv/${p.twitch}` : '',
         icon: icons[p.name] || '',
-        ...orgOf(p.name),
+        ...orgOf(p),
       };
     }),
     live: all.filter((i) => i.status === 'live' && i.matched).sort(byTime('startAt')).reverse(),
@@ -417,6 +455,129 @@ async function syncDirectory(ev, errors) {
     errors.push(`参加者一覧の同期に失敗: ${e.message}。前回の内容と手元のリストを使います`);
     return cached || { rows: [], syncedAt: null };
   }
+}
+
+// --- 職業 (外部サイト) の同期 ---
+// 規約を確認したサイトだけを、決めた頻度で読む。失敗したら前回の内容を使い、30分後に再挑戦
+const ytIdOf = (v) => (String(v || '').match(/youtube\.com\/channel\/(UC[\w-]{22})/) || [])[1] || '';
+const twOf = (v) => (String(v || '').match(/twitch\.tv\/(\w+)/i) || [])[1]?.toLowerCase() || '';
+const unescapeHtml = (s) =>
+  s.replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+
+// vcr-story-list.pages.dev: ページ内の {"n": 名前, "f": 職業, "w": 配信先, "m": YouTube} を読む
+function parsePagesDev(html) {
+  const rows = [];
+  for (const m of html.matchAll(/\{"n": ?"[^{}]*\}/g)) {
+    try {
+      const o = JSON.parse(m[0]);
+      rows.push({ name: o.n, job: o.f, youtube: ytIdOf(o.m) || ytIdOf(o.w), twitch: twOf(o.w) || twOf(o.m) });
+    } catch {
+      /* 読めない物は飛ばす */
+    }
+  }
+  return rows;
+}
+
+// FollowBoard: ページ内の EventBoard の props (Astro の [種類, 値] 形式) を読み、eventAffiliation を持つ人を集める
+function parseFollowBoard(html) {
+  const m = html.match(/component-export="EventBoard"[^>]*?\sprops="([^"]*)"/);
+  if (!m) throw new Error('データの場所が見つかりません（ページの作りが変わった可能性）');
+  const decode = (v) => {
+    if (Array.isArray(v)) {
+      if (v.length >= 1 && typeof v[0] === 'number') {
+        if (v[0] === 0) return v.length > 1 ? decode(v[1]) : undefined;
+        if (v[0] === 1) return (v[1] || []).map(decode);
+        return v[1];
+      }
+      return v.map(decode);
+    }
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, decode(x)]));
+    return v;
+  };
+  const root = decode(JSON.parse(unescapeHtml(m[1])));
+  const rows = new Map();
+  const walk = (o, depth) => {
+    if (!o || typeof o !== 'object' || depth > 12) return;
+    if (Array.isArray(o)) return o.forEach((x) => walk(x, depth + 1));
+    if ('eventAffiliation' in o && typeof o.displayName === 'string') {
+      const ch = Array.isArray(o.channels) ? o.channels : [];
+      const pick = (p) => ch.find((c) => c?.platform === p && c.isPrimary) || ch.find((c) => c?.platform === p);
+      const key = o.id || o.displayName;
+      if (!rows.has(key)) {
+        rows.set(key, {
+          name: o.displayName,
+          aliases: Array.isArray(o.aliases) ? o.aliases.filter((a) => typeof a === 'string' && !a.startsWith('@')) : [],
+          job: typeof o.eventAffiliation === 'string' ? o.eventAffiliation : '',
+          youtube: ytIdOf(pick('youtube')?.url),
+          twitch: twOf(pick('twitch')?.url),
+        });
+      }
+      return;
+    }
+    for (const x of Object.values(o)) walk(x, depth + 1);
+  };
+  walk(root, 0);
+  return [...rows.values()];
+}
+
+const JOB_PARSERS = { pagesdev: parsePagesDev, followboard: parseFollowBoard };
+
+// 前回取得した時刻から見て、今取りに行く時か
+function jobSourceDue(src, cached) {
+  if (!cached?.syncedAt) return true;
+  const last = new Date(cached.syncedAt).getTime();
+  if (Array.isArray(src.hoursJST) && src.hoursJST.length) {
+    // 直近の「その時刻 (日本時間)」を過ぎた後にまだ取っていなければ取る
+    const jst = new Date(now.getTime() + 9 * HOUR);
+    const day0 = Date.UTC(jst.getUTCFullYear(), jst.getUTCMonth(), jst.getUTCDate()) - 9 * HOUR;
+    let slot = 0;
+    for (const d of [day0 - 24 * HOUR, day0]) {
+      for (const h of src.hoursJST) {
+        const t = d + Number(h) * HOUR;
+        if (t <= now.getTime() && t > slot) slot = t;
+      }
+    }
+    return last < slot;
+  }
+  return now - last >= (src.everyHours ?? 8) * HOUR;
+}
+
+async function syncJobs(ev, errors) {
+  const out = [];
+  for (const [i, src] of (ev.jobSources || []).entries()) {
+    const parse = JOB_PARSERS[src.type];
+    if (!parse || !src.url) continue;
+    const cacheFile = `${CACHE}/jobs-${ev.id}-${src.type}.json`;
+    const cached = await readJson(cacheFile, null);
+    let result = cached;
+    const retryOk = !cached?.triedAt || now - new Date(cached.triedAt) >= 30 * 60e3;
+    if (jobSourceDue(src, cached) && retryOk) {
+      try {
+        const r = await fetch(src.url, { headers: { 'User-Agent': 'vcrstory-list (stream list bot)' } });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const html = await r.text();
+        if (html.length > 6_000_000) throw new Error('データが大きすぎます');
+        const rows = parse(html)
+          .map((x) => ({
+            name: clean(x.name, 60),
+            aliases: (x.aliases || []).map((a) => clean(a, 60)).filter(Boolean).slice(0, 5),
+            job: clean(x.job, 40),
+            youtube: /^UC[\w-]{22}$/.test(x.youtube) ? x.youtube : '',
+            twitch: /^[a-z0-9_]{2,25}$/.test(x.twitch) ? x.twitch : '',
+          }))
+          .filter((x) => x.name && x.job)
+          .slice(0, 600);
+        if (rows.length < 10) throw new Error(`職業を読み取れませんでした (${rows.length}件)`);
+        result = { syncedAt: now.toISOString(), rows };
+        await writeJson(cacheFile, result);
+      } catch (e) {
+        errors.push(`職業の取得（${src.name || src.type}）に失敗: ${e.message}。前回の内容を使います`);
+        await writeJson(cacheFile, { ...(cached || { rows: [] }), triedAt: now.toISOString() });
+      }
+    }
+    if (result?.rows?.length) out.push({ order: i, name: src.name || src.type, page: src.page || src.url, syncedAt: result.syncedAt, rows: result.rows });
+  }
+  return out;
 }
 
 // --- YouTube: ライブ中・予定・アーカイブ ---

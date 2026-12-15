@@ -5,6 +5,7 @@
 //                                   YouTube の無料枠を守るため、結果は 120 秒使い回す
 //   2. 定期実行 (Cron)            … GitHub の取得を起動する + 新しく始まった配信をロック画面の通知 (Web プッシュ) で送る
 //   3. POST /api/subscribe ほか   … 通知を受け取る端末の登録・解除
+//   ※ このサイト (SITE_URL) 以外からの呼び出しと、1つの IP からの連続アクセスは断り、Workers Logs に記録する
 //
 // 必要な設定 (Cloudflare の画面で登録。値はコードに書かない)
 //   シークレット: TWITCH_CLIENT_ID, TWITCH_CLIENT_SECRET, YOUTUBE_API_KEY, GH_TOKEN
@@ -27,11 +28,24 @@ export default {
       'Access-Control-Max-Age': '86400',
       Vary: 'Origin',
     };
-    if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
     const json = (data, status = 200, extra = {}) =>
       new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', ...cors, ...extra } });
-
     const url = new URL(req.url);
+
+    // このサイト以外 (別のサイト・プログラムからの直接の取得) は断って記録する
+    // ブラウザはこのサイトから呼ぶ時に必ず Origin を付ける。付いていない・違う物は拒否
+    const reqOrigin = req.headers.get('Origin') || '';
+    if (reqOrigin !== origin) {
+      logBlocked(req, url, 'origin');
+      return json({ error: 'このサイト以外からの利用はできません（利用規約をご覧ください）' }, 403);
+    }
+    if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
+    // 同じ相手からの短時間の連続アクセスを制限する
+    if (await overLimit(req)) {
+      logBlocked(req, url, 'rate');
+      return json({ error: 'アクセスが多すぎます。しばらく待ってからもう一度お試しください' }, 429, { 'Retry-After': '60' });
+    }
+
     try {
       if (url.pathname === '/api/live' && req.method === 'GET') {
         const ev = url.searchParams.get('event') || '';
@@ -66,6 +80,40 @@ export default {
     ctx.waitUntil(runScheduled(env));
   },
 };
+
+// ---------- 不正な利用の制限・記録 ----------
+// 1つの IP からの API の呼び出しを 1分あたり RATE_LIMIT 回まで (普通の閲覧は1タブで1分に1回ほど)
+// Cloudflare の拠点ごとのキャッシュで数えるので、おおよその制限
+const RATE_LIMIT = 40;
+async function overLimit(req) {
+  const ip = req.headers.get('CF-Connecting-IP') || '';
+  if (!ip) return false;
+  const minute = Math.floor(Date.now() / 60000);
+  const key = new Request(`https://relay.ratelimit/${encodeURIComponent(ip)}/${minute}`);
+  const cache = caches.default;
+  const hit = await cache.match(key);
+  const count = (hit ? Number(await hit.text()) || 0 : 0) + 1;
+  await cache.put(key, new Response(String(count), { headers: { 'Cache-Control': 'max-age=90' } }));
+  return count > RATE_LIMIT;
+}
+// 断ったアクセスを Cloudflare のログ (Workers Logs) に残す。保存期間は Cloudflare の設定に従う
+function logBlocked(req, url, reason) {
+  console.log(
+    JSON.stringify({
+      type: 'blocked',
+      reason,
+      at: new Date().toISOString(),
+      method: req.method,
+      path: url.pathname + url.search.slice(0, 100),
+      ip: req.headers.get('CF-Connecting-IP') || '',
+      country: req.cf?.country || '',
+      asn: req.cf?.asOrganization || '',
+      origin: (req.headers.get('Origin') || '').slice(0, 100),
+      referer: (req.headers.get('Referer') || '').slice(0, 200),
+      ua: (req.headers.get('User-Agent') || '').slice(0, 200),
+    }),
+  );
+}
 
 // ---------- 共通 ----------
 const norm = (s) => (s || '').normalize('NFKC').toLowerCase();
