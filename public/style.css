@@ -250,6 +250,11 @@ textarea {
 .org-chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 8px; margin-bottom: 4px; }
 .org-chips .chip { flex: none; border-color: var(--line); color: var(--sub); }
 .chip.on { border-color: var(--accent); color: var(--text); background: rgba(245, 180, 0, .15); }
+/* 2段目 (店の種類・チーム名) と「組織の詳細を表示」 */
+.org-chips.org-sub { margin-top: -4px; padding-left: 12px; border-left: 2px solid var(--line); }
+.org-chips.org-sub .chip { font-size: 12px; padding-top: 2px; padding-bottom: 2px; }
+.org-chips .chip.detail { margin-left: auto; border-style: dashed; }
+.org-chips .chip.detail.on { border-style: solid; }
 .org-tag {
   display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 4px;
   background: #2d4a7a; color: #fff; font-size: 11px; font-weight: 700;

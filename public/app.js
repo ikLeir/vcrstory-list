@@ -5,6 +5,7 @@ const REFRESH_MS = 60 * 1000;
 const APP_VERSION = new URL(document.currentScript.src).searchParams.get('v') || '';
 const MAIN_VIEWS = ['live', 'fav', 'upcoming', 'members']; // 上のタブに出る画面
 const VIEW_TITLES = { archive: 'アーカイブ', clips: '切り抜き（Twitch クリップ）', notify: '通知設定' };
+const LS_ORG_DETAIL = 'vcr.orgDetail'; // 「組織の詳細を表示」 (この端末だけに保存)
 
 const state = {
   events: { defaultEvent: '', events: [] },
@@ -21,6 +22,8 @@ const state = {
   notifyAll: localStorage.getItem(LS.all) === '1',
   sort: 'live',
   org: '', // 組織の絞り込み ('' = すべて)
+  orgSub: '', // 組織の中の細かい分類の絞り込み ('' = すべて)
+  orgDetail: localStorage.getItem(LS_ORG_DETAIL) === '1', // ネタバレになる組織の詳細 (ギャングのチーム名) を見せるか
   favOnly: false,
   view: 'live',
 };
@@ -103,42 +106,89 @@ function orgName(id) {
   return state.data?.orgs?.find((o) => o.id === id)?.name || '';
 }
 
+// 細かい分類 (店の種類・ギャングのチーム名) を見せてよいか。ネタバレの組織は「組織の詳細を表示」がオンの時だけ
+function showSub(orgId) {
+  const o = state.data?.orgs?.find((x) => x.id === orgId);
+  return !o?.spoiler || state.orgDetail;
+}
+function subOf(name) {
+  const o = state.orgOf.get(name);
+  return o?.org && o.orgSub && showSub(o.org) ? o.orgSub : '';
+}
+
 function orgTag(name) {
   const o = state.orgOf.get(name);
   if (!o?.org) return null;
   const title = o.orgInferred ? '配信タイトルからの推測' : o.orgSource ? `出典: ${o.orgSource}` : '';
+  const sub = subOf(name);
   return h('span', { class: `org-tag${o.orgInferred ? ' guess' : ''}`, title },
-    orgName(o.org) + (o.orgInferred ? '?' : ''));
+    orgName(o.org) + (sub ? `・${sub}` : '') + (o.orgInferred ? '?' : ''));
 }
 
 function passOrg(name) {
   if (!state.org) return true;
   const o = state.orgOf.get(name);
   if (state.org === '__none') return !o?.org;
-  return o?.org === state.org;
+  if (o?.org !== state.org) return false;
+  return !state.orgSub || !showSub(state.org) || o.orgSub === state.orgSub;
 }
 
 function renderOrgChips() {
   const d = state.data;
   const orgs = d.orgs || [];
   const counts = new Map();
+  const subCounts = new Map(); // 組織ID -> Map(分類 -> 人数)
   let none = 0;
   for (const m of d.members) {
-    if (m.org) counts.set(m.org, (counts.get(m.org) || 0) + 1);
-    else none++;
+    if (!m.org) { none++; continue; }
+    counts.set(m.org, (counts.get(m.org) || 0) + 1);
+    const sub = state.orgOf.get(m.name)?.orgSub;
+    if (sub) {
+      if (!subCounts.has(m.org)) subCounts.set(m.org, new Map());
+      const sc = subCounts.get(m.org);
+      sc.set(sub, (sc.get(sub) || 0) + 1);
+    }
   }
   const chip = (id, label) =>
     h('button', {
       type: 'button', class: `chip${state.org === id ? ' on' : ''}`, 'aria-pressed': state.org === id ? 'true' : 'false',
-      onclick: () => { state.org = state.org === id && id ? '' : id; renderLists(); },
+      onclick: () => { state.org = state.org === id && id ? '' : id; state.orgSub = ''; renderLists(); },
     }, label);
+  const subChip = (sub, label) =>
+    h('button', {
+      type: 'button', class: `chip${state.orgSub === sub ? ' on' : ''}`, 'aria-pressed': state.orgSub === sub ? 'true' : 'false',
+      onclick: () => { state.orgSub = state.orgSub === sub && sub ? '' : sub; renderLists(); },
+    }, label);
+  // ネタバレの組織に細かい分類がある時だけ、表示の切り替えを出す
+  const hasSpoiler = orgs.some((o) => o.spoiler && subCounts.has(o.id));
+  const detailBtn = () => hasSpoiler
+    ? h('button', {
+        type: 'button', class: `chip detail${state.orgDetail ? ' on' : ''}`, 'aria-pressed': state.orgDetail ? 'true' : 'false',
+        title: 'ギャングのチーム名など、ネタバレになる組織の詳細を表示します',
+        onclick: () => {
+          state.orgDetail = !state.orgDetail;
+          localStorage.setItem(LS_ORG_DETAIL, state.orgDetail ? '1' : '0');
+          renderLists();
+        },
+      }, state.orgDetail ? '組織の詳細を表示中' : '組織の詳細を表示')
+    : null;
+  const subs = state.org && showSub(state.org) ? [...(subCounts.get(state.org) || new Map())].sort((a, b) => b[1] - a[1]) : [];
   for (const box of document.querySelectorAll('[data-org-chips]')) {
     box.hidden = !orgs.length;
     box.replaceChildren(
       chip('', 'すべて'),
       ...orgs.map((o) => chip(o.id, `${o.name} ${counts.get(o.id) || 0}`)),
       chip('__none', `未判明 ${none}`),
+      ...(hasSpoiler ? [detailBtn()] : []),
     );
+    // 2段目: 選んだ組織の細かい分類
+    let row = box.nextElementSibling?.classList.contains('org-sub') ? box.nextElementSibling : null;
+    if (!row) {
+      row = h('div', { class: 'org-chips org-sub' });
+      box.after(row);
+    }
+    row.hidden = box.hidden || !subs.length;
+    row.replaceChildren(...(subs.length ? [subChip('', 'すべて'), ...subs.map(([s, n]) => subChip(s, `${s} ${n}`))] : []));
   }
 }
 
@@ -661,7 +711,7 @@ function render() {
   $('#c-other-live').textContent = d.otherLive.length;
   $('#c-other-upcoming').textContent = d.otherUpcoming.length;
 
-  state.orgOf = new Map(d.members.map((m) => [m.name, { org: m.org || '', orgInferred: !!m.orgInferred, orgSource: m.orgSource || '' }]));
+  state.orgOf = new Map(d.members.map((m) => [m.name, { org: m.org || '', orgInferred: !!m.orgInferred, orgSource: m.orgSource || '', orgSub: m.orgSub || '' }]));
   state.itemsById = new Map(
     [...d.live, ...d.otherLive, ...d.upcoming, ...d.otherUpcoming, ...(d.archives || []), ...(d.clips || [])].map((i) => [i.id, i]),
   );

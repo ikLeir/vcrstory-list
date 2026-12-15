@@ -332,6 +332,14 @@ async function processEvent(ev) {
     if (aliasMap.has(j)) return aliasMap.get(j);
     return orgDefs.find((o) => (o.aliasContains || []).some((s) => s && j.includes(norm(s))))?.id || '';
   };
+  // 組織の中の細かい分類 (店の種類・ギャングのチーム名)。subs: true の組織だけ。大まかな職業名 (subIgnore) は分類なし
+  const subOfJob = (orgId, job) => {
+    const o = orgDefs.find((x) => x.id === orgId);
+    if (!o?.subs || !job) return '';
+    if ((o.subIgnore || []).some((s) => norm(s) === norm(job))) return '';
+    const rename = Object.entries(o.subRename || {}).find(([k]) => norm(k) === norm(job));
+    return clean(rename ? rename[1] : job, 40);
+  };
   // 取得元ごとに、名前・YouTube・Twitch から引けるようにする (上の取得元ほど優先)
   const jobIndex = jobSources
     .sort((a, b) => a.order - b.order)
@@ -340,7 +348,7 @@ async function processEvent(ev) {
       for (const r of s.rows) {
         const org = orgOfJob(r.job);
         if (!org) continue;
-        const v = { org, source: s.name };
+        const v = { org, sub: subOfJob(org, r.job), source: s.name };
         for (const n of [r.name, ...(r.aliases || [])]) if (!byName.has(normName(n))) byName.set(normName(n), v);
         if (r.youtube) byYt.set(r.youtube, v);
         if (r.twitch) byTw.set(r.twitch, v);
@@ -349,18 +357,23 @@ async function processEvent(ev) {
     });
   const jobOf = (p) => {
     const ytId = yRes.channelIds?.[p.name] || (p.youtube ? parseYouTube(p.youtube)?.id : '');
+    // 組織は一番上の取得元から。細かい分類は、同じ組織で分類を持つ取得元から補う
+    let hit = null;
     for (const ix of jobIndex) {
       const v = (ytId && ix.byYt.get(ytId)) || (p.twitch && ix.byTw.get(p.twitch)) || ix.byName.get(normName(p.name));
-      if (v) return v;
+      if (!v) continue;
+      if (!hit) hit = { ...v };
+      else if (!hit.sub && v.sub && v.org === hit.org) hit.sub = v.sub;
+      if (hit.sub) break;
     }
-    return null;
+    return hit;
   };
 
   const orgOf = (p) => {
     const m = manualOrg.get(normName(p.name));
-    if (m) return { org: m, orgInferred: false };
     const j = jobOf(p);
-    if (j) return { org: j.org, orgInferred: false, orgSource: j.source };
+    if (m) return { org: m, orgInferred: false, orgSub: j?.org === m ? j.sub : '' };
+    if (j) return { org: j.org, orgInferred: false, orgSource: j.source, orgSub: j.sub };
     const i = inferred[p.name];
     return i ? { org: i.org, orgInferred: true } : { org: '', orgInferred: false };
   };
@@ -377,7 +390,8 @@ async function processEvent(ev) {
     source: directory.syncedAt ? { name: ev.directory?.name || '参加者一覧', url: ev.directory?.page || '', syncedAt: directory.syncedAt } : null,
     jobSources: jobSources.map((s) => ({ name: s.name, url: s.page, syncedAt: s.syncedAt })),
     // keywords はページがその場の最新タイトルから組織を推測するのに使う
-    orgs: orgDefs.map((o) => ({ id: o.id, name: o.name, keywords: o.keywords || [] })),
+    // spoiler: 細かい分類 (ギャングのチーム名) はネタバレなので、ページの設定でオンにした時だけ見せる
+    orgs: orgDefs.map((o) => ({ id: o.id, name: o.name, keywords: o.keywords || [], spoiler: !!o.spoiler })),
     // 中継役 (Cloudflare) がその場で判定するためのルール
     match: { keywords: ev.keywords || [], eventKeywords: ev.eventKeywords || [], twitchGames: ev.twitchGames || [] },
     members: participants.map((p) => {
