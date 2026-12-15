@@ -270,15 +270,26 @@ textarea {
 }
 .multi-top .hint { margin: 0; }
 .back { text-decoration: none; color: var(--accent); font-weight: 700; }
-.multi-grid { display: grid; gap: 4px; padding: 0 4px; grid-template-columns: repeat(var(--cols, 1), 1fr); max-width: none; }
+.multi-grid {
+  display: grid; gap: 4px; grid-template-columns: repeat(var(--cols, 1), 1fr); max-width: none; margin: 0 auto;
+  padding: 0 max(4px, env(safe-area-inset-right)) 0 max(4px, env(safe-area-inset-left)); /* 横画面のノッチ避け */
+}
+/* スマホの横画面: 映像に高さを回すため、上の行を詰める */
+@media (orientation: landscape) and (max-height: 500px) {
+  .multi-top { padding: calc(2px + env(safe-area-inset-top)) max(12px, env(safe-area-inset-left)) 2px; font-size: 12px; gap: 8px; }
+  .multi-top .hint { display: none; }
+}
 .mv-frame { position: relative; aspect-ratio: 16 / 9; background: #111; }
 .mv-frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 .mv-off { display: flex; align-items: center; justify-content: center; text-align: center; color: var(--sub); }
 .mv-off b { color: var(--text); }
 .mv-off p { margin: 4px 0; font-size: 13px; }
 .mv-off a { color: var(--accent); font-size: 13px; }
-.mv-label { font-size: 12px; color: var(--sub); padding: 3px 4px 6px; }
+.mv-label { font-size: 12px; color: var(--sub); padding: 3px 4px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* 1行に固定 (並べ方の計算が高さ 24px 前提) */
 .mv-label a { color: var(--accent); }
+@media (orientation: landscape) and (max-height: 500px) {
+  .mv-label { padding: 2px 4px 3px; }
+}
 
 /* 引き継ぎURLの貼り付け欄 */
 .handoff-paste { display: flex; gap: 6px; margin: 8px 0 4px; }

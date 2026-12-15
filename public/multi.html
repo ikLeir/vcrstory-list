@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#000000">
-  <!-- セキュリティ: 埋め込みは YouTube / Twitch のプレイヤーだけ -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src https://www.youtube.com https://player.twitch.tv; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <!-- セキュリティ: 埋め込みは YouTube / Twitch のプレイヤーだけ。通信は自サイトと中継役（最新の配信を取る）だけ -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://vcr-relay.vcr-relayikleirworkersdev.workers.dev; frame-src https://www.youtube.com https://player.twitch.tv; object-src 'none'; base-uri 'self'; form-action 'none'">
   <!-- YouTube の埋め込みはドメインの送信が必要なので、ドメインだけ送る -->
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <title>まとめて見る - VCR STORY 配信一覧</title>
-  <link rel="stylesheet" href="style.css?v=20261213e">
+  <link rel="stylesheet" href="style.css?v=20261215a">
 </head>
 <body class="multi-page">
   <header class="multi-top">
@@ -18,7 +18,8 @@
     <span class="hint">音はミュートで始まります</span>
   </header>
   <main id="multi-grid" class="multi-grid"></main>
-  <script src="common.js?v=20261213e"></script>
-  <script src="multi.js?v=20261213e"></script>
+  <script src="relay-config.js?v=20261213n"></script>
+  <script src="common.js?v=20261215a"></script>
+  <script src="multi.js?v=20261215a"></script>
 </body>
 </html>
